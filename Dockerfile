@@ -2,7 +2,7 @@
 # GitVault: one image, two processes (web, worker). See docs/10-deployment.md.
 
 # ---------- build: install exact deps (no install scripts), test-free production build
-FROM node:24-bookworm-slim AS build
+FROM node:26-bookworm-slim AS build
 WORKDIR /src
 COPY package.json package-lock.json .npmrc ./
 COPY apps/server/package.json apps/server/
@@ -22,7 +22,7 @@ RUN npm run build \
  && cp -r node_modules/@node-rs/argon2-linux-* /runtime/node_modules/@node-rs/
 
 # ---------- runtime
-FROM node:24-bookworm-slim
+FROM node:26-bookworm-slim
 # git: the sync engine uses the real git CLI. tini: proper signal handling / zombie reaping for git children.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends git ca-certificates tini \
