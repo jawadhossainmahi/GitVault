@@ -80,7 +80,7 @@ A1 modular monolith, web + worker processes · A2 ports and adapters in `package
 - Needs a real GitHub account: manual checks M1–M9 in 08-testing.md §5 (fine-grained PAT on collaborator repos, org approval, real stderr samples, LFS, >2 GB push).
 - Needs Docker: check M10 (`docker compose up -d --build`, health, persistence).
 - Before exposing on a VPS: add a `GITVAULT_TRUST_PROXY` setting (10-deployment.md §7).
-- Not in git yet: the folder is not a repository; nothing has been committed.
+- Git: initial commit b9f1a24 on `main` (2026-12-24); no remote yet.
 
 ## Change Log
 - 2026-12-24: Phases 10–14 done. The E2E test found and fixed a first-run crash (missing mirrors folder), unlogged error causes, and 5 UI issues (08-testing.md §4).
