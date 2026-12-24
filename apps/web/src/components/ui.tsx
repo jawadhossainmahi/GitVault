@@ -38,16 +38,19 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   );
 });
 
-const inputBase = 'w-full rounded-md border border-slate-300 bg-white px-3 text-sm shadow-xs placeholder:text-slate-400 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20 disabled:bg-slate-100 aria-[invalid=true]:border-red-500 dark:border-slate-700 dark:bg-slate-900 dark:disabled:bg-slate-800';
+const inputBase = 'rounded-md border border-slate-300 bg-white px-3 text-sm shadow-xs placeholder:text-slate-400 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20 disabled:bg-slate-100 aria-[invalid=true]:border-red-500 dark:border-slate-700 dark:bg-slate-900 dark:disabled:bg-slate-800';
+
+/** Full width unless the caller sets its own width (two w-* classes would conflict). */
+const width = (className?: string) => (/(^|\s)w-/.test(className ?? '') ? '' : 'w-full');
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(function Input({ className, ...rest }, ref) {
-  return <input ref={ref} className={cn(inputBase, 'h-10', className)} {...rest} />;
+  return <input ref={ref} className={cn(inputBase, width(className), 'h-10', className)} {...rest} />;
 });
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement>>(function Textarea({ className, ...rest }, ref) {
-  return <textarea ref={ref} className={cn(inputBase, 'py-2', className)} {...rest} />;
+  return <textarea ref={ref} className={cn(inputBase, width(className), 'py-2', className)} {...rest} />;
 });
 export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSelectElement>>(function Select({ className, children, ...rest }, ref) {
-  return <select ref={ref} className={cn(inputBase, 'h-10', className)} {...rest}>{children}</select>;
+  return <select ref={ref} className={cn(inputBase, width(className), 'h-10', className)} {...rest}>{children}</select>;
 });
 
 export function Field({ label, htmlFor, error, hint, children }: { label: string; htmlFor?: string; error?: string | undefined; hint?: ReactNode; children: ReactNode }) {

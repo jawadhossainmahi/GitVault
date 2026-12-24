@@ -134,6 +134,14 @@ async function main() {
   await c.waitText('Healthy', 15_000);
   log(`backup pushed: main=${head(dst, 'main').slice(0, 8)} develop=${head(dst, 'develop').slice(0, 8)}; UI shows Healthy`);
   await shot('job-healthy');
+  const jobUrl = await c.evaluate('location.href');
+  await c.click('Dashboard');
+  await c.waitText('Backup jobs');
+  await c.waitText('Healthy');
+  await c.waitFor(`!document.body.innerText.includes('Running')`, 'dashboard to show the finished run');
+  await shot('dashboard');
+  await c.goto(jobUrl);
+  await c.waitText('Recent runs');
 
   // ---- 5. a new commit is picked up by "Run now"
   writeFileSync(join(work, 'feature.txt'), 'feature\n');
