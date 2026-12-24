@@ -1,0 +1,12 @@
+# Weekly dependency update PRs (takes effect once the repo is on GitHub).
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5
+    groups:
+      dev-dependencies: { dependency-type: development }
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: weekly }

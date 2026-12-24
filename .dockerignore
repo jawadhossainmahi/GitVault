@@ -1,0 +1,15 @@
+node_modules
+**/node_modules
+dist
+apps/web/dist
+.git
+*.log
+secrets
+*.key
+*.sqlite
+*.sqlite-*
+.env
+.env.*
+coverage
+.vscode
+.idea

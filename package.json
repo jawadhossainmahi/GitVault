@@ -1,0 +1,32 @@
+{
+  "name": "gitvault",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Personal Git backup and repository synchronization platform",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit && npm run typecheck -w @gitvault/web",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "node tests/e2e/run.mjs",
+    "build": "npm run build -w @gitvault/web && node scripts/build-node.mjs",
+    "dev:server": "tsx watch apps/server/src/main.ts",
+    "dev:worker": "tsx watch apps/worker/src/main.ts",
+    "dev:web": "npm run dev -w @gitvault/web",
+    "db:generate": "drizzle-kit generate --config packages/core/drizzle.config.ts"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "esbuild": "0.28.2",
+    "tsx": "4.23.16",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
+  }
+}

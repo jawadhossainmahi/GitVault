@@ -1,0 +1,54 @@
+# GitVault on your PC: open http://127.0.0.1:8080 (or http://localhost:8080).
+# First time:  mkdir -p secrets && head -c 32 /dev/urandom | base64 > secrets/master_key && chmod 600 secrets/master_key
+# Then:        docker compose up -d --build
+name: gitvault
+
+x-hardening: &hardening
+  image: gitvault:local
+  read_only: true              # only the volumes and /tmp are writable
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  secrets: [master_key]
+  restart: unless-stopped
+  logging:
+    driver: local
+    options: { max-size: 10m, max-file: "5" }
+
+services:
+  web:
+    <<: *hardening
+    build: .
+    command: ["node", "dist/server/main.mjs"]
+    ports:
+      - "127.0.0.1:8080:8080"  # localhost only; never 0.0.0.0 on a PC
+    environment:
+      # Host names you type in the browser (DNS-rebinding protection). Add yours if you change the port or use a LAN name.
+      GITVAULT_ALLOWED_HOSTS: localhost:8080,127.0.0.1:8080
+    volumes:
+      - gitvault-data:/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+
+  worker:
+    <<: *hardening
+    command: ["node", "dist/worker/main.mjs"]
+    depends_on: [web]          # web applies migrations; the worker also waits for the schema itself
+    environment:
+      GITVAULT_WORKER_CONCURRENCY: "2"
+    volumes:
+      - gitvault-data:/data
+      - gitvault-mirrors:/data/mirrors
+    stop_grace_period: 60s     # lets a running backup finish before the container stops
+
+secrets:
+  master_key:
+    file: ./secrets/master_key
+
+volumes:
+  gitvault-data:
+  gitvault-mirrors:
