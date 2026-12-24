@@ -9,16 +9,35 @@ export const schedule = z.discriminatedUnion('kind', [
 export type Schedule = z.infer<typeof schedule>;
 export const mapping = z.object({ source: BranchName, destination: BranchName });
 export type Mapping = z.infer<typeof mapping>;
-export const repoSelection = z.object({ credentialId: Id, githubId: z.number().int().positive() });
+export const repoSelection = z.object({ kind: z.literal('github').optional(), credentialId: Id, githubId: z.number().int().positive() });
+/** A git clone on this computer, read with the owner's own git login. */
+export const localSourceSelection = z.object({
+  kind: z.literal('local'),
+  path: z.string().trim().min(1, 'Required.').max(4096),
+  refMode: z.enum(['remote', 'local']),
+  remote: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/, 'Not a valid remote name.').optional(),
+  fetchFirst: z.boolean().optional(),
+});
+/** Any git URL, written with the owner's own git login. */
+export const gitDestinationSelection = z.object({
+  kind: z.literal('git'),
+  url: z.string().trim().min(1, 'Required.').max(2048),
+  ownership: Ownership,
+});
+export const sourceSelection = z.union([localSourceSelection, repoSelection]);
+export const destinationSelection = z.union([gitDestinationSelection, repoSelection]);
+export type SourceSelection = z.infer<typeof sourceSelection>;
+export type DestinationSelection = z.infer<typeof destinationSelection>;
 
 export const validateJobRequest = z.object({
   name: z.string().trim().max(100).optional(),
-  source: repoSelection.optional(),
-  destination: repoSelection.optional(),
+  source: sourceSelection.optional(),
+  destination: destinationSelection.optional(),
   mappings: z.array(z.object({ source: z.string().max(255), destination: z.string().max(255) })).max(100).optional(),
   schedule: schedule.optional(),
   allowPublicDestination: z.boolean().optional(),
   authorizedBy: z.string().max(200).optional(),
+  watchChanges: z.boolean().optional(),
 });
 export type ValidateJobRequest = z.infer<typeof validateJobRequest>;
 
@@ -37,8 +56,8 @@ export type ValidateJobResponse = z.infer<typeof validateJobResponse>;
 
 export const createJobRequest = z.object({
   name: z.string().trim().min(1, 'Required.').max(100),
-  source: repoSelection,
-  destination: repoSelection,
+  source: sourceSelection,
+  destination: destinationSelection,
   mappings: z.array(mapping).min(1, 'Select at least one branch.').max(100),
   schedule,
   allowPublicDestination: z.boolean().default(false),
@@ -46,6 +65,7 @@ export const createJobRequest = z.object({
   authorizationNote: z.string().trim().max(2000).nullable().default(null),
   enabled: z.boolean().default(true),
   runImmediately: z.boolean().default(true),
+  watchChanges: z.boolean().default(false),
 });
 export type CreateJobRequest = z.input<typeof createJobRequest>;
 
@@ -59,10 +79,13 @@ export const updateJobRequest = z.object({
   allowPublicDestination: z.boolean().optional(),
   authorizedBy: z.string().trim().min(1).max(200).optional(),
   authorizationNote: z.string().trim().max(2000).nullable().optional(),
+  sourceFetchFirst: z.boolean().optional(),
+  watchChanges: z.boolean().optional(),
 }).strict(); // sending source/destination is an error: repositories can't change
 export type UpdateJobRequest = z.infer<typeof updateJobRequest>;
 
-const repoView = z.object({ githubId: z.number().int(), fullName: z.string(), visibility: Visibility });
+export const RepoKind = z.enum(['github', 'local', 'git']);
+const repoView = z.object({ kind: RepoKind, githubId: z.number().int().nullable(), fullName: z.string(), visibility: Visibility.nullable() });
 export const jobWarning = z.enum(['LFS_DETECTED', 'SUBMODULES_DETECTED', 'CREDENTIAL_EXPIRING', 'CREDENTIAL_EXPIRED']);
 export const jobSummary = z.object({
   id: Id,
@@ -82,8 +105,10 @@ export const jobSummary = z.object({
 export type JobSummary = z.infer<typeof jobSummary>;
 
 export const jobDetail = jobSummary.extend({
-  sourceCredential: z.object({ id: Id, label: z.string() }),
-  destinationCredential: z.object({ id: Id, label: z.string() }),
+  /** null: the owner's own git login is used. */
+  sourceCredential: z.object({ id: Id, label: z.string() }).nullable(),
+  destinationCredential: z.object({ id: Id, label: z.string() }).nullable(),
+  localSource: z.object({ refMode: z.enum(['remote', 'local']), remote: z.string().nullable(), fetchFirst: z.boolean(), watchChanges: z.boolean() }).nullable(),
   mappings: z.array(z.object({
     source: z.string(), destination: z.string(),
     lastBackedUpSha: Sha.nullable(), lastBackedUpAt: IsoDate.nullable(),
@@ -106,3 +131,23 @@ export const restoreResponse = z.object({
   notes: z.array(z.string()),
 });
 export type RestoreResponse = z.infer<typeof restoreResponse>;
+
+export const localInspectRequest = z.object({ path: z.string().trim().min(1, 'Required.').max(4096) });
+export const localInspectResponse = z.object({
+  path: z.string(),
+  name: z.string(),
+  bare: z.boolean(),
+  currentBranch: z.string().nullable(),
+  remotes: z.array(z.object({ name: z.string(), url: z.string() })),
+  localBranches: z.array(z.object({ name: z.string(), sha: Sha })),
+  remoteBranches: z.array(z.object({ remote: z.string(), name: z.string(), sha: Sha })),
+});
+export type LocalInspectResponse = z.infer<typeof localInspectResponse>;
+
+export const gitCheckRequest = z.object({ url: z.string().trim().min(1, 'Required.').max(2048) });
+export const gitCheckResponse = z.object({
+  url: z.string(),
+  name: z.string(),
+  branches: z.array(z.object({ name: z.string(), sha: Sha })),
+});
+export type GitCheckResponse = z.infer<typeof gitCheckResponse>;

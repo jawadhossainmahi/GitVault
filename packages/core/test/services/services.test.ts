@@ -119,7 +119,7 @@ describe('CredentialService', () => {
 
   it('refuses to delete a credential in use', async () => {
     const { job } = await createJob();
-    expect(() => c.credentials.remove(job.sourceCredentialId, null)).toThrow(GitVaultError);
+    expect(() => c.credentials.remove(job.sourceCredentialId!, null)).toThrow(GitVaultError);
   });
 });
 
@@ -168,7 +168,7 @@ describe('JobService validation', () => {
   it('refuses two jobs writing the same destination branch', async () => {
     const { job } = await createJob();
     await expect(c.jobs.create({
-      name: 'Dup', source: { credentialId: job.sourceCredentialId, githubId: 100 }, destination: { credentialId: job.destinationCredentialId, githubId: 200 },
+      name: 'Dup', source: { credentialId: job.sourceCredentialId!, githubId: 100 }, destination: { credentialId: job.destinationCredentialId!, githubId: 200 },
       mappings: [{ source: 'main', destination: 'main' }], schedule: { kind: 'interval', minutes: 60 },
       allowPublicDestination: false, authorizedBy: 'me', authorizationNote: null, enabled: true, runImmediately: false,
     }, null)).rejects.toMatchObject({ category: 'VALIDATION', fields: [expect.objectContaining({ path: 'mappings.0.destination' })] });

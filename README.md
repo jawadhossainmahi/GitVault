@@ -45,6 +45,8 @@ It also works the other way round: you can push your own repository into one whe
 
 | | |
 |---|---|
+| **Back up from your own clone** | Point GitVault at a folder on your PC. It uses your existing git login (SSH key or saved credentials), so no token is needed. It backs up the server's branches (`origin/*`, fetched first) or your local branches, into any git URL you can push to |
+| **Backup on new commits** | Watched folders are checked every minute. When a selected branch moves (you commit, pull or fetch), a backup starts automatically |
 | **Git-native backups** | Branch history copied with the real `git` CLI. Destinations are ordinary GitHub repositories |
 | **Fast-forward only** | Branches are only ever created or fast-forwarded. A force-push, deleted branch or modified backup marks the job *Needs attention* and changes nothing |
 | **Either direction** | Back up any repo you can read into one you can write to. Shared destinations are limited to `gitvault/<branch>` |
@@ -126,6 +128,21 @@ docker compose up -d --build
 
 ## Creating your first backup
 
+### The quick way: from a clone on your PC (no token)
+
+Run GitVault natively as your own user (see [docs/10-deployment.md §8](docs/10-deployment.md)), so it can use your git login. Then:
+
+1. Create an empty **private** repository for the backup, for example `git@github.com:you/app-backup.git`.
+2. **Jobs → New backup job → A folder on this computer**: enter the clone's path and press **Check**.
+   - Keep *The server's branches* and *fetch first* so teammates' commits are included.
+   - Keep *Back up automatically* to back up within a minute of new commits.
+3. **Destination → A git URL**: paste the backup URL, press **Check**, and say whether the repository is yours.
+4. Choose branches, a schedule (the safety net) and who authorized the backup.
+
+Details and trade-offs are in [docs/11-local-sources.md](docs/11-local-sources.md).
+
+### With GitHub tokens (works in Docker, no clone needed)
+
 1. **Create a GitHub token.** GitHub → Settings → Developer settings → Personal access tokens → *Fine-grained tokens*:
    - for the **source** repositories: *Contents: Read-only*, *Metadata: Read-only*;
    - for the **backup** repositories: *Contents: Read and write*, *Metadata: Read-only*;
@@ -159,6 +176,7 @@ Everything is configured with environment variables. The defaults in the image a
 | `GITVAULT_SESSION_IDLE_HOURS` | `12` | Log out after this much inactivity (absolute limit: 7 days) |
 | `GITVAULT_RUN_RETENTION_DAYS` | `180` | How long run history is kept (the latest success per job is always kept) |
 | `GITVAULT_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
+| `GITVAULT_LOCAL_ROOTS` | your home folder | Comma-separated folders that local sources may be in |
 
 The full list, port changes, restoring GitVault's database and troubleshooting are in [docs/10-deployment.md](docs/10-deployment.md).
 

@@ -1,15 +1,16 @@
 import { join } from 'node:path';
-import type { JobStore } from '../adapters/db/stores/job-store';
-import type { RepositoryStore } from '../adapters/db/stores/repository-store';
+import type { JobRecord, JobStore } from '../adapters/db/stores/job-store';
+import type { RepositoryRow, RepositoryStore } from '../adapters/db/stores/repository-store';
+import { parseRefPrefix } from '../domain/git-location';
 import type { RunRow, RunStore } from '../adapters/db/stores/run-store';
 import { validateMappings, toBranchMappings } from '../domain/mapping';
 import { GitVaultError, toGitVaultError } from '../errors/gitvault-error';
 import { redact } from '../logging/redact';
-import type { Clock, GitProvider, Logger } from '../ports';
+import { SYSTEM_AUTH, type Clock, type GitOps, type GitProvider, type Logger } from '../ports';
 import type { CredentialService } from './credential-service';
 import { ownershipOf } from './discovery-service';
 import type { RunQueue } from './run-queue';
-import type { StepSink, SyncEngine, SyncOutcome } from './sync-engine';
+import type { StepSink, SyncEndpoint, SyncEngine, SyncOutcome } from './sync-engine';
 
 export const GITHUB_GIT_USERNAME = 'x-access-token';
 
@@ -21,7 +22,7 @@ export const GITHUB_GIT_USERNAME = 'x-access-token';
 export class RunExecutor {
   constructor(private readonly deps: {
     jobs: JobStore; runs: RunStore; repos: RepositoryStore; credentials: CredentialService;
-    provider: GitProvider; engine: SyncEngine; queue: RunQueue; clock: Clock; logger: Logger;
+    provider: GitProvider; engine: SyncEngine; queue: RunQueue; clock: Clock; logger: Logger; git: GitOps;
     mirrorsDir: string;
   }) {}
 
@@ -50,28 +51,67 @@ export class RunExecutor {
   }
 
   private async prepareAndRun(run: RunRow, step: StepSink): Promise<SyncOutcome> {
-    const { jobs, repos, credentials, provider } = this.deps;
+    const { jobs, repos } = this.deps;
     const job = jobs.get(run.jobId);
     if (!job) throw new GitVaultError('NOT_FOUND', 'The job for this run no longer exists.');
     const srcRow = repos.get(job.sourceRepositoryId)!;
     const dstRow = repos.get(job.destinationRepositoryId)!;
-    const srcToken = credentials.reveal(job.sourceCredentialId);
-    const dstToken = credentials.reveal(job.destinationCredentialId);
-    const dstLogin = credentials.get(job.destinationCredentialId).githubLogin;
+
+    step('info', 'Checking source and destination');
+    const source = await this.sourceEndpoint(job, srcRow, run, step);
+    const destination = await this.destinationEndpoint(job, dstRow);
+
+    const mirrorName = srcRow.provider === 'github' ? `${srcRow.githubId}.git` : `${srcRow.provider}-${srcRow.id}.git`;
+    const mirrorPath = join(this.deps.mirrorsDir, mirrorName);
+    repos.ensureMirror(srcRow.id, mirrorPath, this.deps.clock.now());
+    const outcome = await this.deps.engine.execute({
+      runId: run.id, jobId: job.id, mirrorPath, mirrorsRoot: this.deps.mirrorsDir,
+      source, destination, mappings: toBranchMappings(job.mappings),
+    }, step);
+    if (outcome.branches.length > 0) repos.markFetched(srcRow.id, this.deps.clock.now());
+    return outcome;
+  }
+
+  private async sourceEndpoint(job: JobRecord, row: RepositoryRow, run: RunRow, step: StepSink): Promise<SyncEndpoint> {
+    if (row.provider === 'github') {
+      const token = this.deps.credentials.reveal(job.sourceCredentialId!);
+      const info = await this.deps.provider.getRepositoryById(token, row.githubId!);
+      this.deps.repos.upsert(info, this.deps.clock.now()); // picks up renames/transfers
+      return { url: this.deps.provider.cloneUrl(info.ref), auth: { username: GITHUB_GIT_USERNAME, password: token }, displayName: `${info.ref.owner}/${info.ref.name}` };
+    }
+    // Local folder, read with the owner's git login.
+    const path = row.location!;
+    try {
+      await this.deps.git.inspectRepository(path);
+    } catch {
+      throw new GitVaultError('REPO_NOT_FOUND', `The folder ${path} is missing or is no longer a git repository. Was it moved or deleted?`);
+    }
+    const { remote } = parseRefPrefix(job.sourceRefPrefix);
+    // A run started by the folder watcher backs up a change that is already on disk: no network needed.
+    if (job.sourceFetchFirst && remote && run.trigger !== 'change') {
+      step('info', `Fetching "${remote}" in ${path} with your git login`);
+      await this.deps.git.fetchInRepository(path, remote);
+    }
+    return { url: path, auth: SYSTEM_AUTH, displayName: path, refPrefix: job.sourceRefPrefix };
+  }
+
+  private async destinationEndpoint(job: JobRecord, row: RepositoryRow): Promise<SyncEndpoint> {
+    if (row.provider === 'git') {
+      return { url: row.location!, auth: SYSTEM_AUTH, displayName: row.location! };
+    }
+    const { jobs, repos, credentials, provider } = this.deps;
+    const token = credentials.reveal(job.destinationCredentialId!);
+    const login = credentials.get(job.destinationCredentialId!).githubLogin;
+    const info = await provider.getRepositoryById(token, row.githubId!);
     const now = this.deps.clock.now();
+    repos.upsert(info, now);
 
-    step('info', 'Checking repositories on GitHub');
-    const srcInfo = await provider.getRepositoryById(srcToken, srcRow.githubId);
-    const dstInfo = await provider.getRepositoryById(dstToken, dstRow.githubId);
-    repos.upsert(srcInfo, now); // picks up renames/transfers
-    repos.upsert(dstInfo, now);
-
-    if (dstInfo.archived) throw new GitVaultError('PERMISSION_DENIED', 'The destination repository is archived and cannot receive pushes.');
-    if (!dstInfo.permissions.push) throw new GitVaultError('PERMISSION_DENIED', 'The destination token can no longer push to this repository.');
-    if (dstInfo.visibility === 'public' && !job.allowPublicDestination) {
+    if (info.archived) throw new GitVaultError('PERMISSION_DENIED', 'The destination repository is archived and cannot receive pushes.');
+    if (!info.permissions.push) throw new GitVaultError('PERMISSION_DENIED', 'The destination token can no longer push to this repository.');
+    if (info.visibility === 'public' && !job.allowPublicDestination) {
       throw new GitVaultError('VALIDATION', 'The destination repository became PUBLIC. Backups are paused to protect the source code. Make it private or explicitly allow a public destination.');
     }
-    const ownership = ownershipOf(dstInfo, dstLogin);
+    const ownership = ownershipOf(info, login);
     if (ownership !== job.destinationOwnership) {
       const violations = validateMappings(job.mappings, ownership);
       if (violations.length > 0) {
@@ -79,16 +119,6 @@ export class RunExecutor {
       }
       jobs.update(job.id, { destinationOwnership: ownership }, now);
     }
-
-    const mirrorPath = join(this.deps.mirrorsDir, `${srcRow.githubId}.git`);
-    repos.ensureMirror(srcRow.id, mirrorPath, now);
-    const outcome = await this.deps.engine.execute({
-      runId: run.id, jobId: job.id, mirrorPath, mirrorsRoot: this.deps.mirrorsDir,
-      source: { url: provider.cloneUrl(srcInfo.ref), auth: { username: GITHUB_GIT_USERNAME, password: srcToken }, displayName: `${srcInfo.ref.owner}/${srcInfo.ref.name}` },
-      destination: { url: provider.cloneUrl(dstInfo.ref), auth: { username: GITHUB_GIT_USERNAME, password: dstToken }, displayName: `${dstInfo.ref.owner}/${dstInfo.ref.name}` },
-      mappings: toBranchMappings(job.mappings),
-    }, step);
-    if (outcome.branches.length > 0) repos.markFetched(srcRow.id, this.deps.clock.now());
-    return outcome;
+    return { url: provider.cloneUrl(info.ref), auth: { username: GITHUB_GIT_USERNAME, password: token }, displayName: `${info.ref.owner}/${info.ref.name}` };
   }
 }

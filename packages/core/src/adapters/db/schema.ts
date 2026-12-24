@@ -80,20 +80,34 @@ export const credentials = sqliteTable('credentials', {
   check('credentials_label_len', sql`length(${t.label}) BETWEEN 1 AND 100`),
 ]);
 
+/**
+ * A place GitVault reads from or writes to:
+ *  - github: a GitHub repository reached with a stored token (REST API + HTTPS git);
+ *  - local:  a git repository on this computer (location = absolute path);
+ *  - git:    any git remote URL reached with the owner's own git login (location = URL without credentials).
+ */
+export const REPO_PROVIDERS = ['github', 'local', 'git'] as const;
 export const repositories = sqliteTable('repositories', {
   id: integer('id').primaryKey(),
-  provider: text('provider', { enum: ['github'] }).notNull().default('github'),
-  githubId: integer('github_id').notNull(),
+  provider: text('provider', { enum: REPO_PROVIDERS }).notNull().default('github'),
+  githubId: integer('github_id'),
+  location: text('location'),
   ownerLogin: text('owner_login').notNull(),
   name: text('name').notNull(),
-  ownerType: text('owner_type', { enum: ['User', 'Organization'] }).notNull(),
-  visibility: text('visibility', { enum: ['public', 'private', 'internal'] }).notNull(),
+  ownerType: text('owner_type', { enum: ['User', 'Organization'] }),
+  visibility: text('visibility', { enum: ['public', 'private', 'internal'] }),
   defaultBranch: text('default_branch'),
   archived: bool('archived').notNull().default(false),
   lastRefreshedAt: ts('last_refreshed_at').notNull(),
   createdAt: ts('created_at').notNull(),
 }, (t) => [
-  uniqueIndex('repositories_provider_github_id_uq').on(t.provider, t.githubId),
+  uniqueIndex('repositories_provider_github_id_uq').on(t.provider, t.githubId).where(sql`${t.githubId} IS NOT NULL`),
+  uniqueIndex('repositories_provider_location_uq').on(t.provider, t.location).where(sql`${t.location} IS NOT NULL`),
+  check('repositories_provider', inList(t.provider, REPO_PROVIDERS)),
+  check('repositories_shape', sql`
+    (${t.provider} = 'github' AND ${t.githubId} IS NOT NULL AND ${t.ownerType} IS NOT NULL
+       AND ${t.visibility} IS NOT NULL AND ${t.location} IS NULL)
+    OR (${t.provider} IN ('local', 'git') AND ${t.location} IS NOT NULL AND ${t.githubId} IS NULL)`),
   check('repositories_owner_type', inList(t.ownerType, ['User', 'Organization'])),
   check('repositories_visibility', inList(t.visibility, ['public', 'private', 'internal'])),
 ]);
@@ -116,12 +130,19 @@ export const jobs = sqliteTable('jobs', {
   name: text('name').notNull(),
   sourceRepositoryId: integer('source_repository_id').notNull()
     .references(() => repositories.id, { onDelete: 'restrict' }),
-  sourceCredentialId: integer('source_credential_id').notNull()
+  // NULL = no token: local sources and git-URL destinations use the owner's own git login.
+  sourceCredentialId: integer('source_credential_id')
     .references(() => credentials.id, { onDelete: 'restrict' }),
   destinationRepositoryId: integer('destination_repository_id').notNull()
     .references(() => repositories.id, { onDelete: 'restrict' }),
-  destinationCredentialId: integer('destination_credential_id').notNull()
+  destinationCredentialId: integer('destination_credential_id')
     .references(() => credentials.id, { onDelete: 'restrict' }),
+  /** Source namespace: "refs/heads/" (branches) or "refs/remotes/<remote>/" (a local clone's view of the server). */
+  sourceRefPrefix: text('source_ref_prefix').notNull().default('refs/heads/'),
+  /** Local sources: run `git fetch <remote>` in the clone before each backup (picks up teammates' commits). */
+  sourceFetchFirst: bool('source_fetch_first').notNull().default(false),
+  /** Local sources: back up as soon as a selected branch moves (checked every minute, no network). */
+  watchChanges: bool('watch_changes').notNull().default(false),
   destinationOwnership: text('destination_ownership', { enum: ['owned', 'shared'] }).notNull(),
   allowPublicDestination: bool('allow_public_destination').notNull().default(false),
   scheduleKind: text('schedule_kind', { enum: ['interval', 'daily', 'cron'] }).notNull(),
@@ -143,6 +164,7 @@ export const jobs = sqliteTable('jobs', {
   index('jobs_source_cred_idx').on(t.sourceCredentialId),
   index('jobs_destination_cred_idx').on(t.destinationCredentialId),
   check('jobs_name_len', sql`length(${t.name}) BETWEEN 1 AND 100`),
+  check('jobs_source_ref_prefix', sql`${t.sourceRefPrefix} = 'refs/heads/' OR ${t.sourceRefPrefix} GLOB 'refs/remotes/[A-Za-z0-9._-]*/'`),
   check('jobs_ownership', inList(t.destinationOwnership, ['owned', 'shared'])),
   check('jobs_authorized_by', sql`length(trim(${t.authorizedBy})) > 0`),
   check('jobs_schedule_shape', sql`

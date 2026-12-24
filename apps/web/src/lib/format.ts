@@ -77,7 +77,7 @@ export const WARNING_TEXT: Record<string, string> = {
 };
 
 export const TRIGGER_TEXT: Record<string, string> = {
-  scheduled: 'Scheduled', catch_up: 'Catch-up', manual: 'Manual', retry: 'Retry', recovery: 'Recovery',
+  scheduled: 'Scheduled', catch_up: 'Catch-up', manual: 'Manual', retry: 'Retry', recovery: 'Recovery', change: 'New commits',
 };
 
 export function browserTimeZone(): string {

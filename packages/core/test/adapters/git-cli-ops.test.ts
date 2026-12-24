@@ -3,7 +3,9 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { assertNoForce, assertSafeFetchRefspec, buildPushRefspec, GitCliOps, writeAskpassScript } from '../../src/adapters/git/git-cli-ops';
+import { assertNoForce, assertSafeFetchRefspec, buildPushRefspec, GitCliOps, stripUrlCredentials, writeAskpassScript } from '../../src/adapters/git/git-cli-ops';
+import { SYSTEM_AUTH } from '../../src/ports';
+import { git as gitCmd } from '../helpers/git-fixtures';
 import { parsePushPorcelain } from '../../src/adapters/git/porcelain';
 import type { Sha } from '../../src/domain/types';
 import { silentLogger } from '../../src/logging/logger';
@@ -24,6 +26,58 @@ describe('argument guards', () => {
     expect(() => assertSafeFetchRefspec('+refs/heads/main:refs/vault/src/main')).not.toThrow();
     expect(() => assertSafeFetchRefspec('+refs/heads/main:refs/heads/main')).toThrow();
     expect(() => assertSafeFetchRefspec('+refs/heads/-x:refs/vault/src/-x')).toThrow();
+    expect(() => assertSafeFetchRefspec('+refs/remotes/origin/main:refs/vault/src/main')).not.toThrow();
+    expect(() => assertSafeFetchRefspec('+refs/remotes/origin/main:refs/remotes/origin/main')).toThrow();
+  });
+  it('strips credentials from remote URLs before showing them', () => {
+    expect(stripUrlCredentials('https://me:ghp_abc123@github.com/a/b.git')).toBe('https://github.com/a/b.git');
+    expect(stripUrlCredentials('https://x-access-token:tok@github.com/a/b')).toBe('https://github.com/a/b');
+    expect(stripUrlCredentials('git@github.com:a/b.git')).toBe('git@github.com:a/b.git');
+  });
+});
+
+describe('local clones (system auth)', () => {
+  let sb: GitSandbox;
+  let ops: GitCliOps;
+  beforeAll(async () => {
+    sb = new GitSandbox();
+    ops = new GitCliOps({ askpassPath: await writeAskpassScript(join(sb.root, 'bin')), allowedProtocols: 'file', logger: silentLogger });
+  });
+  afterAll(() => sb.cleanup());
+
+  it('reads local and remote-tracking refs, remotes (without credentials) and the current branch', async () => {
+    const server = sb.bare('srv');
+    const w = sb.work('w', server);
+    const head = w.commit('one');
+    w.push('main');
+    gitCmd(w.dir, 'fetch', '--quiet', 'origin');
+    gitCmd(w.dir, 'remote', 'add', 'leaky', 'https://me:ghp_secret@example.com/x.git');
+    const info = await ops.inspectRepository(w.dir);
+    expect(info.currentBranch).toBe('main');
+    expect(info.localBranches.get('main')).toBe(head);
+    expect(info.remoteBranches.get('origin/main')).toBe(head);
+    expect(info.remotes.find((r) => r.name === 'leaky')?.url).toBe('https://example.com/x.git');
+    expect(await ops.localRefs(w.dir, 'refs/remotes/origin/')).toEqual(new Map([['main', head]]));
+    expect(await ops.lsRemoteHeads(w.dir, SYSTEM_AUTH, 'refs/remotes/origin/')).toEqual(new Map([['main', head]]));
+  });
+
+  it('fetchInRepository updates only remote-tracking refs; refuses odd remote names', async () => {
+    const server = sb.bare('srv2');
+    const w = sb.work('w2', server);
+    const first = w.commit('one');
+    w.push('main');
+    const other = sb.work('other2', server);
+    gitCmd(other.dir, 'pull', '--quiet', 'origin', 'main');
+    const second = other.commit('two');
+    other.push('main');
+    await ops.fetchInRepository(w.dir, 'origin');
+    expect(gitCmd(w.dir, 'rev-parse', 'refs/remotes/origin/main')).toBe(second);
+    expect(gitCmd(w.dir, 'rev-parse', 'refs/heads/main')).toBe(first);
+    await expect(ops.fetchInRepository(w.dir, '--upload-pack=x')).rejects.toThrow();
+  });
+
+  it('a plain folder is not a repository', async () => {
+    await expect(ops.inspectRepository(sb.root)).rejects.toThrow();
   });
 });
 

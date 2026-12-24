@@ -6,7 +6,7 @@ import { isSha } from '../../domain/types';
 import { classifyGitFailure } from '../../errors/classify-git';
 import { GitVaultError } from '../../errors/gitvault-error';
 import { redact } from '../../logging/redact';
-import type { GitAuth, GitOps, Logger, PushRefResult, PushStatus } from '../../ports';
+import { isSystemAuth, type GitAuth, type GitOps, type LocalRepositoryInfo, type Logger, type PushRefResult, type PushStatus } from '../../ports';
 import { parsePushPorcelain } from './porcelain';
 
 export interface GitCliOptions {
@@ -14,6 +14,8 @@ export interface GitCliOptions {
   askpassPath: string;
   /** Transports git may use. Production: "https". Tests use "file" for local bare repos. */
   allowedProtocols?: string;
+  /** Transports for "use my git login" mode (local folders, HTTPS, SSH). Default "file:https:ssh". */
+  systemAllowedProtocols?: string;
   gitBinary?: string;
   logger: Logger;
   timeouts?: Partial<{ remoteMs: number; transferMs: number; localMs: number }>;
@@ -75,14 +77,44 @@ export class GitCliOps implements GitOps {
     await this.ok(['init', '--bare', '--quiet', path], 'init', this.timeouts.localMs);
   }
 
-  async lsRemoteHeads(url: string, auth: GitAuth | null): Promise<Map<string, Sha>> {
-    const r = await this.ok(['ls-remote', '--heads', '--', url], 'ls-remote', this.timeouts.remoteMs, { auth });
-    const heads = new Map<string, Sha>();
-    for (const line of r.stdout.split('\n')) {
-      const m = /^([0-9a-f]{40}|[0-9a-f]{64})\trefs\/heads\/(.+)$/.exec(line.trim());
-      if (m) heads.set(m[2]!, m[1] as Sha);
+  async lsRemoteHeads(url: string, auth: GitAuth | null, refPrefix = 'refs/heads/'): Promise<Map<string, Sha>> {
+    assertRefPrefix(refPrefix);
+    const args = refPrefix === 'refs/heads/' ? ['ls-remote', '--heads', '--', url] : ['ls-remote', '--refs', '--', url, `${refPrefix}*`];
+    const r = await this.ok(args, 'ls-remote', this.timeouts.remoteMs, { auth });
+    return parseRefList(r.stdout, '\t', refPrefix);
+  }
+
+  async localRefs(repoPath: string, refPrefix: string): Promise<Map<string, Sha>> {
+    assertRefPrefix(refPrefix);
+    const r = await this.ok(['-C', repoPath, 'for-each-ref', '--format=%(objectname) %(refname)', '--', refPrefix], 'for-each-ref', this.timeouts.localMs);
+    return parseRefList(r.stdout, ' ', refPrefix);
+  }
+
+  async fetchInRepository(repoPath: string, remote: string): Promise<void> {
+    if (!/^[A-Za-z0-9._-]+$/.test(remote) || remote.startsWith('-')) throw new GitVaultError('VALIDATION', `"${remote}" is not a valid remote name.`);
+    // No refspec: the remote's own configured refspec (refs/remotes/<remote>/*). No --prune: nothing is deleted.
+    await this.ok(['-C', repoPath, 'fetch', '--no-tags', '--no-auto-gc', '--quiet', remote], 'fetch', this.timeouts.transferMs, { auth: { system: true } });
+  }
+
+  async inspectRepository(path: string): Promise<LocalRepositoryInfo> {
+    const top = await this.run(['-C', path, 'rev-parse', '--is-bare-repository', '--show-toplevel'], this.timeouts.localMs);
+    if (top.exitCode !== 0) {
+      const dubious = /dubious ownership/i.test(top.stderr);
+      throw new GitVaultError('VALIDATION', dubious
+        ? 'This folder belongs to another user, so git refuses to use it ("dubious ownership").'
+        : 'This folder is not a git repository.');
     }
-    return heads;
+    const [bareLine, topLevel] = top.stdout.trim().split('\n');
+    const bare = bareLine === 'true';
+    const repoPath = bare ? path : (topLevel ?? path);
+    const head = await this.run(['-C', repoPath, 'symbolic-ref', '--quiet', '--short', 'HEAD'], this.timeouts.localMs);
+    const remotesOut = await this.run(['-C', repoPath, 'config', '--get-regexp', '^remote\\..*\\.url$'], this.timeouts.localMs);
+    const remotes = remotesOut.stdout.split('\n').map((l) => /^remote\.(.+)\.url (.+)$/.exec(l.trim())).filter((m): m is RegExpExecArray => !!m)
+      .map((m) => ({ name: m[1]!, url: stripUrlCredentials(m[2]!) }));
+    const localBranches = await this.localRefs(repoPath, 'refs/heads/');
+    const remoteBranches = await this.localRefs(repoPath, 'refs/remotes/');
+    for (const k of [...remoteBranches.keys()]) if (k.endsWith('/HEAD')) remoteBranches.delete(k);
+    return { path: repoPath, bare, currentBranch: head.exitCode === 0 ? head.stdout.trim() : null, remotes, localBranches, remoteBranches };
   }
 
   async fetch(mirror: string, url: string, auth: GitAuth | null, refspecs: string[]): Promise<void> {
@@ -203,6 +235,7 @@ export class GitCliOps implements GitOps {
   }
 
   private buildEnv(auth: GitAuth | null | undefined): NodeJS.ProcessEnv {
+    if (isSystemAuth(auth)) return this.systemEnv();
     // Minimal environment: the parent's other variables (and any secrets in them) are not passed to git.
     const env: NodeJS.ProcessEnv = {
       PATH: process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin',
@@ -219,15 +252,36 @@ export class GitCliOps implements GitOps {
       GIT_HTTP_LOW_SPEED_TIME: '120', //   … for 2 minutes (stalled connection)
     };
     if (process.env.SSL_CERT_FILE) env.SSL_CERT_FILE = process.env.SSL_CERT_FILE;
-    if (auth) {
+    if (auth && !isSystemAuth(auth)) {
       env.GITVAULT_GIT_USERNAME = auth.username;
       env.GITVAULT_GIT_PASSWORD = auth.password;
     }
     return env;
   }
 
+  /**
+   * "Use my git login" mode: the owner's global/system git config and credential helpers apply, and the
+   * variables SSH and credential managers need are passed through. Hooks stay disabled and prompts stay off.
+   */
+  private systemEnv(): NodeJS.ProcessEnv {
+    const env: NodeJS.ProcessEnv = {
+      PATH: process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin',
+      HOME: process.env.HOME ?? '/tmp',
+      LC_ALL: 'C',
+      LANG: 'C',
+      GIT_TERMINAL_PROMPT: '0',
+      GIT_ALLOW_PROTOCOL: this.opts.systemAllowedProtocols ?? 'file:https:ssh',
+      GIT_HTTP_LOW_SPEED_LIMIT: '1000',
+      GIT_HTTP_LOW_SPEED_TIME: '120',
+    };
+    for (const k of SYSTEM_PASSTHROUGH) if (process.env[k] !== undefined) env[k] = process.env[k];
+    return env;
+  }
+
   private run(args: string[], timeoutMs: number, extra: { auth?: GitAuth | null; maxOutputBytes?: number } = {}): Promise<RunResult> {
-    const fullArgs = ['-c', 'credential.helper=', '-c', 'core.hooksPath=/dev/null', '-c', 'protocol.version=2', ...args];
+    const base = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'protocol.version=2'];
+    // Token mode empties the credential-helper list so only GitVault's askpass is used.
+    const fullArgs = [...(isSystemAuth(extra.auth) ? [] : ['-c', 'credential.helper=']), ...base, ...args];
     const maxOutput = extra.maxOutputBytes ?? this.maxOutput;
 
     return new Promise((resolve, reject) => {
@@ -299,6 +353,37 @@ function assertSha(sha: string): void {
 
 const SAFE_REF = /^refs\/(heads|vault)\/[^\s~^:?*[\\]+$/;
 
+/** Environment variables passed to git in "use my git login" mode. */
+const SYSTEM_PASSTHROUGH = [
+  'USER', 'LOGNAME', 'SSH_AUTH_SOCK', 'GIT_SSH', 'GIT_SSH_COMMAND', 'XDG_RUNTIME_DIR', 'XDG_CONFIG_HOME',
+  'DBUS_SESSION_BUS_ADDRESS', 'DISPLAY', 'WAYLAND_DISPLAY', 'SSL_CERT_FILE', 'GCM_CREDENTIAL_STORE',
+];
+
+/** Source branches may come from refs/heads/ or a remote-tracking namespace like refs/remotes/origin/. */
+function assertRefPrefix(prefix: string): void {
+  if (!/^refs\/(heads|remotes(\/[A-Za-z0-9._-]+)?)\/$/.test(prefix) || prefix.includes('..')) {
+    throw new GitVaultError('INTERNAL', `Refusing unsafe ref prefix "${prefix}".`);
+  }
+}
+
+/** "https://user:secret@host/x.git" → "https://host/x.git". SSH forms like "git@host:x.git" are kept. */
+export function stripUrlCredentials(url: string): string {
+  return redact(url.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@\s]*@/i, '$1'));
+}
+
+function parseRefList(out: string, sep: string, prefix: string): Map<string, Sha> {
+  const refs = new Map<string, Sha>();
+  for (const line of out.split('\n')) {
+    const t = line.trim();
+    const i = t.indexOf(sep);
+    if (i < 0) continue;
+    const sha = t.slice(0, i);
+    const ref = t.slice(i + 1);
+    if (isSha(sha) && ref.startsWith(prefix) && !ref.endsWith('^{}')) refs.set(ref.slice(prefix.length), sha as Sha);
+  }
+  return refs;
+}
+
 /** Push refspecs are always "<sha>:refs/heads/<branch>". Never "+…", never empty source (= delete). */
 export function buildPushRefspec(sha: Sha, dstRef: string): string {
   assertSha(sha);
@@ -314,7 +399,7 @@ export function buildPushRefspec(sha: Sha, dstRef: string): string {
  * even after an upstream force-push. That is how divergence is detected. It never touches GitHub.
  */
 export function assertSafeFetchRefspec(spec: string): void {
-  const m = /^\+?refs\/heads\/([^:]+):refs\/vault\/([^:]+)$/.exec(spec);
+  const m = /^\+?refs\/(?:heads|remotes\/[A-Za-z0-9._-]+)\/([^:]+):refs\/vault\/([^:]+)$/.exec(spec);
   if (!m || m[1]!.startsWith('-') || m[1]!.includes('..') || m[2]!.includes('..')) {
     throw new GitVaultError('INTERNAL', `Refusing unsafe fetch refspec "${spec}".`);
   }

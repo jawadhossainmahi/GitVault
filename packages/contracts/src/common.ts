@@ -28,7 +28,7 @@ export const PageQuery = z.object({
 export const page = <T extends z.ZodType>(item: T) => z.object({ items: z.array(item), nextBefore: z.number().int().nullable() });
 
 export const RunState = z.enum(['queued', 'running', 'succeeded', 'succeeded_with_warnings', 'needs_attention', 'failed', 'retrying', 'interrupted', 'cancelled']);
-export const RunTrigger = z.enum(['scheduled', 'catch_up', 'manual', 'retry', 'recovery']);
+export const RunTrigger = z.enum(['scheduled', 'catch_up', 'manual', 'retry', 'recovery', 'change']);
 export const BranchAction = z.enum(['create', 'noop', 'fast-forward', 'needs-attention', 'error']);
 export const AttentionReason = z.enum(['dst-ahead', 'diverged', 'source-missing']);
 export const JobHealth = z.enum(['healthy', 'warning', 'needs_attention', 'failing', 'stale', 'never_run', 'disabled']);

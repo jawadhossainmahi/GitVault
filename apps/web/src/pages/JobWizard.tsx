@@ -3,12 +3,13 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import type { JobDetail, Repository, Schedule, ValidateJobResponse } from '@gitvault/contracts';
 import { BranchPicker, CredentialSelect, RepoPicker, ScheduleEditor, type MappingRow } from '../components/pickers';
+import { emptyGitDestination, emptyLocalSource, GitDestinationPicker, localBranches, LocalSourcePicker, type GitDestinationState, type LocalSourceState } from '../components/local-pickers';
 import { Alert, Badge, Button, Card, Field, Input, PageHeader, Textarea, cn } from '../components/ui';
 import { api, ApiError, errorMessage } from '../lib/api';
 import { dateTime, describeSchedule } from '../lib/format';
 
 const STEPS = ['Source', 'Destination', 'Branches', 'Schedule & confirm'] as const;
-const STEP_PATHS: string[][] = [['source'], ['destination', 'allowPublicDestination'], ['mappings'], ['schedule', 'name', 'authorizedBy']];
+const STEP_PATHS: string[][] = [['source', 'watchChanges'], ['destination', 'allowPublicDestination'], ['mappings'], ['schedule', 'name', 'authorizedBy']];
 
 interface Side { credentialId: number | null; repo: Repository | null }
 
@@ -24,6 +25,10 @@ export function JobWizardPage() {
   const [step, setStep] = useState(0);
   const [source, setSource] = useState<Side>({ credentialId: null, repo: null });
   const [dest, setDest] = useState<Side>({ credentialId: null, repo: null });
+  const [sourceKind, setSourceKind] = useState<'local' | 'github'>('local');
+  const [local, setLocal] = useState<LocalSourceState>(emptyLocalSource);
+  const [destKind, setDestKind] = useState<'git' | 'github'>('git');
+  const [gitDest, setGitDest] = useState<GitDestinationState>(emptyGitDestination);
   const [mappings, setMappings] = useState<MappingRow[]>([]);
   const [schedule, setSchedule] = useState<Schedule>({ kind: 'interval', minutes: 360 });
   const [name, setName] = useState('');
@@ -35,21 +40,30 @@ export function JobWizardPage() {
   const [saving, setSaving] = useState(false);
 
   // Destination ownership decides the default branch names; re-derive when it changes.
-  const ownership = dest.repo?.ownership ?? 'owned';
+  const ownership = destKind === 'git' ? gitDest.ownership : (dest.repo?.ownership ?? 'owned');
+  const sourceName = sourceKind === 'local' ? (local.info ? local.info.path.split('/').filter(Boolean).pop() ?? local.info.path : null) : (source.repo?.fullName ?? null);
+  const destName = destKind === 'git' ? (gitDest.checked?.name ?? null) : (dest.repo?.fullName ?? null);
+  const localKey = `${local.info?.path ?? ''}|${local.refMode}|${local.remote}`;
+  useEffect(() => { setMappings([]); }, [localKey, sourceKind]);
   useEffect(() => {
     setMappings((ms) => ms.map((m) => ({ ...m, destination: ownership === 'shared' ? (m.destination.startsWith('gitvault/') ? m.destination : `gitvault/${m.source}`) : m.destination.replace(/^gitvault\//, '') })));
   }, [ownership]);
-  useEffect(() => { if (source.repo && !name) setName(`${source.repo.fullName} backup`); }, [source.repo]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (sourceName && !name) setName(`${sourceName} backup`); }, [sourceName]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const draft = useMemo(() => ({
     name: name || undefined,
-    source: source.credentialId && source.repo ? { credentialId: source.credentialId, githubId: source.repo.githubId } : undefined,
-    destination: dest.credentialId && dest.repo ? { credentialId: dest.credentialId, githubId: dest.repo.githubId } : undefined,
+    source: sourceKind === 'local'
+      ? (local.info ? { kind: 'local' as const, path: local.info.path, refMode: local.refMode, ...(local.refMode === 'remote' ? { remote: local.remote, fetchFirst: local.fetchFirst } : {}) } : undefined)
+      : (source.credentialId && source.repo ? { credentialId: source.credentialId, githubId: source.repo.githubId } : undefined),
+    destination: destKind === 'git'
+      ? (gitDest.checked ? { kind: 'git' as const, url: gitDest.checked.url, ownership: gitDest.ownership } : undefined)
+      : (dest.credentialId && dest.repo ? { credentialId: dest.credentialId, githubId: dest.repo.githubId } : undefined),
+    watchChanges: sourceKind === 'local' ? local.watchChanges : false,
     mappings: mappings.length ? mappings : undefined,
     schedule,
     allowPublicDestination: allowPublic,
     authorizedBy: authorizedBy || undefined,
-  }), [name, source, dest, mappings, schedule, allowPublic, authorizedBy]);
+  }), [name, source, dest, sourceKind, local, destKind, gitDest, mappings, schedule, allowPublic, authorizedBy]);
   const debounced = useDebounced(draft, 400);
 
   // Server-side dry run: the same rules as save (loops, branch conflicts, permissions, schedule).
@@ -68,8 +82,8 @@ export function JobWizardPage() {
   }
 
   const canNext = [
-    !!source.repo,
-    !!dest.repo && (dest.repo.visibility !== 'public' || allowPublic),
+    !!draft.source && (sourceKind === 'github' || local.refMode === 'local' || (local.info?.remotes.length ?? 0) > 0),
+    !!draft.destination && (destKind === 'git' || dest.repo?.visibility !== 'public' || allowPublic),
     mappings.length > 0,
     true,
   ][step]!;
@@ -79,7 +93,7 @@ export function JobWizardPage() {
     setSaving(true);
     try {
       const job = await api.post<JobDetail>('/jobs', {
-        name: name.trim(), source: draft.source, destination: draft.destination, mappings, schedule,
+        name: name.trim(), source: draft.source, destination: draft.destination, watchChanges: draft.watchChanges, mappings, schedule,
         allowPublicDestination: allowPublic, authorizedBy: authorizedBy.trim(), authorizationNote: authorizationNote.trim() || null,
         enabled: true, runImmediately,
       });
@@ -109,15 +123,22 @@ export function JobWizardPage() {
       <Card>
         {step === 0 && (
           <div className="space-y-5">
-            <p className="text-sm text-slate-600 dark:text-slate-400">Which repository do you want to back up? Use a token that can <b>read</b> it.</p>
-            <Field label="Token" htmlFor="src-cred"><CredentialSelect id="src-cred" value={source.credentialId} onChange={(id) => setSource({ credentialId: id, repo: null })} /></Field>
-            {source.credentialId && <RepoPicker credentialId={source.credentialId} value={source.repo?.githubId ?? null} onChange={(r) => { setSource({ ...source, repo: r }); setMappings([]); }} />}
-            {source.repo && <Alert kind="info">Selected <b className="font-mono">{source.repo.fullName}</b> ({source.repo.visibility}).</Alert>}
+            <KindToggle value={sourceKind} onChange={setSourceKind} options={[['local', 'A folder on this computer'], ['github', 'GitHub, with a token']]} />
+            {sourceKind === 'local' ? <LocalSourcePicker value={local} onChange={setLocal} /> : (
+              <>
+                <p className="text-sm text-slate-600 dark:text-slate-400">Which repository do you want to back up? Use a token that can <b>read</b> it.</p>
+                <Field label="Token" htmlFor="src-cred"><CredentialSelect id="src-cred" value={source.credentialId} onChange={(id) => setSource({ credentialId: id, repo: null })} /></Field>
+                {source.credentialId && <RepoPicker credentialId={source.credentialId} value={source.repo?.githubId ?? null} onChange={(r) => { setSource({ ...source, repo: r }); setMappings([]); }} />}
+                {source.repo && <Alert kind="info">Selected <b className="font-mono">{source.repo.fullName}</b> ({source.repo.visibility}).</Alert>}
+              </>
+            )}
           </div>
         )}
 
         {step === 1 && (
           <div className="space-y-5">
+            <KindToggle value={destKind} onChange={setDestKind} options={[['git', 'A git URL, with my git login'], ['github', 'GitHub, with a token']]} />
+            {destKind === 'git' ? <GitDestinationPicker value={gitDest} onChange={setGitDest} /> : (<>
             <p className="text-sm text-slate-600 dark:text-slate-400">Where should the backup go? It must be an existing repository the token can <b>write</b> to. Create an empty private repository on GitHub first if needed.</p>
             <Field label="Token" htmlFor="dst-cred"><CredentialSelect id="dst-cred" value={dest.credentialId} onChange={(id) => setDest({ credentialId: id, repo: null })} /></Field>
             {dest.credentialId && <RepoPicker credentialId={dest.credentialId} needPush value={dest.repo?.githubId ?? null} onChange={(r) => setDest({ ...dest, repo: r })} />}
@@ -135,11 +156,16 @@ export function JobWizardPage() {
                 )}
               </div>
             )}
+            </>)}
+            {destKind === 'git' && gitDest.ownership === 'shared' && gitDest.checked && <Alert kind="info">Backups will be written only to <code>gitvault/…</code> branches.</Alert>}
           </div>
         )}
 
-        {step === 2 && source.credentialId && source.repo && (
+        {step === 2 && sourceKind === 'github' && source.credentialId && source.repo && (
           <BranchPicker credentialId={source.credentialId} githubId={source.repo.githubId} ownership={ownership} value={mappings} onChange={setMappings} issues={mappingIssues} />
+        )}
+        {step === 2 && sourceKind === 'local' && local.info && (
+          <BranchPicker branches={localBranches(local)} ownership={ownership} value={mappings} onChange={setMappings} issues={mappingIssues} />
         )}
 
         {step === 3 && (
@@ -157,7 +183,7 @@ export function JobWizardPage() {
 
             <div className="rounded-md bg-slate-50 p-4 text-sm dark:bg-slate-800/50">
               <p className="font-medium">Summary</p>
-              <p className="mt-1 font-mono text-xs">{source.repo?.fullName} → {dest.repo?.fullName}</p>
+              <p className="mt-1 font-mono text-xs">{sourceKind === 'local' ? local.info?.path : sourceName} → {destKind === 'git' ? gitDest.checked?.url : destName}</p>
               <ul className="mt-2 space-y-0.5 font-mono text-xs">{mappings.map((m) => <li key={m.source}>{m.source} → {m.destination}</li>)}</ul>
               <p className="mt-2 text-xs">{describeSchedule(schedule)}. Fast-forward only: if the destination ever has commits the source doesn't, GitVault stops and asks you. It never overwrites or deletes.</p>
             </div>
@@ -182,5 +208,15 @@ export function JobWizardPage() {
         </div>
       </Card>
     </>
+  );
+}
+
+function KindToggle<K extends string>({ value, onChange, options }: { value: K; onChange: (k: K) => void; options: [K, string][] }) {
+  return (
+    <div className="flex flex-wrap gap-2" role="radiogroup">
+      {options.map(([k, label]) => (
+        <Button key={k} size="sm" variant={value === k ? 'primary' : 'secondary'} role="radio" aria-checked={value === k} onClick={() => onChange(k)}>{label}</Button>
+      ))}
+    </div>
   );
 }

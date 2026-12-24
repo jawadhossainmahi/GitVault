@@ -20,10 +20,12 @@ Living record of progress, decisions and constraints. Updated at the end of ever
 | 12 | Integration & testing | Done: 174 tests + browser E2E; manual GitHub checks pending | [08-testing.md](08-testing.md) |
 | 13 | Security audit | Done: 5 findings fixed, 7 risks accepted | [09-security-audit.md](09-security-audit.md) |
 | 14 | Deployment & documentation | Done; **Docker not run yet** (not installed on the dev machine) | [10-deployment.md](10-deployment.md), [README](../README.md) |
+| + | Local sources & git-login destinations | Done (2026-12-25): 199 tests + E2E incl. watcher | [11-local-sources.md](11-local-sources.md) |
 
 ## Confirmed Requirements
 - Single user: the owner is the only user.
-- Provider: GitHub only (source and destination) for v1. The core engine stays generic Git so other providers can be added later.
+- Provider: GitHub with tokens, **plus** (changed 2026-12-25 at the owner's request) a local clone as the source and any git URL as the destination, both using the owner's own git login. See 11-local-sources.md.
+- Local sources can back up automatically when a watched branch moves (polled every 60 s, trigger `change`).
 - Direction is not fixed: the owner's repo can be a source pushing into a repo where they are a collaborator. Each job is one-way; the reverse direction is a separate job.
 - Shared destinations (not owned by the user): writes go only to `gitvault/<branch>`.
 - Sync behaviour: fast-forward only. If a fast-forward is impossible (force-push, deleted branch, modified destination): stop, leave the backup untouched, mark "Needs attention". No automatic archiving in v1.
@@ -65,6 +67,7 @@ A1 modular monolith, web + worker processes · A2 ports and adapters in `package
 - Owner asked Claude to run all remaining phases back to back without approval stops and to implement the project. This replaces the original "owner writes the code" split in AGENTS.md. Each phase's open questions take the proposed defaults; those are listed under "Decided by default" for later review.
 
 ## Decided by Default (owner may revisit)
+- Local sources: the wizard defaults to "folder on this computer" + "git URL"; remote mode (`origin/*`) with fetch-first and watching on; watcher interval 60 s; `GITVAULT_LOCAL_ROOTS` defaults to the home folder.
 - Phase 8: ISO-8601 timestamps in the API; only queued runs can be cancelled; backup download requires password re-entry.
 - Phase 11: default schedule for new jobs is every 6 hours; the browser's time zone is used for daily/cron schedules; UI follows the OS light/dark setting.
 - Phase 14: compose publishes on `127.0.0.1:8080`; worker concurrency 2; read-only containers.
@@ -78,11 +81,13 @@ A1 modular monolith, web + worker processes · A2 ports and adapters in `package
 
 ## Pending Decisions
 - Needs a real GitHub account: manual checks M1–M9 in 08-testing.md §5 (fine-grained PAT on collaborator repos, org approval, real stderr samples, LFS, >2 GB push).
+- Needs a real git login: back up one of your own clones to a private GitHub repo over SSH (local source + git URL), and confirm the watcher picks up a `git pull`.
 - Needs Docker: check M10 (`docker compose up -d --build`, health, persistence).
 - Before exposing on a VPS: add a `GITVAULT_TRUST_PROXY` setting (10-deployment.md §7).
 - Git: on `main`, pushed to https://github.com/jawadhossainmahi/GitVault (public).
 
 ## Change Log
+- 2026-12-25: Local repository sources + git-URL destinations using the owner's git login; LocalWatcher; migration 0001 rebuilds repositories/jobs/runs (FKs off during migration, verified with foreign_key_check).
 - 2026-12-24: Phases 10–14 done. The E2E test found and fixed a first-run crash (missing mirrors folder), unlogged error causes, and 5 UI issues (08-testing.md §4).
 - 2026-12-24: Single-process design → web + worker processes (isolates the UI from backups).
 - 2026-12-24: Backend switched Python/Django → TypeScript/Node/Express + React/Vite, based on the owner's demonstrated expertise.

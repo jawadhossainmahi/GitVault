@@ -18,6 +18,8 @@ const schema = z.object({
   GITVAULT_SESSION_IDLE_HOURS: intFromEnv(12, 1, 24 * 7),
   GITVAULT_RUN_RETENTION_DAYS: intFromEnv(180, 30, 3650),
   GITVAULT_STEP_RETENTION_DAYS: intFromEnv(30, 7, 365),
+  /** Comma-separated absolute folders local sources may live in. Default: the home folder. */
+  GITVAULT_LOCAL_ROOTS: z.string().optional(),
   GITVAULT_LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
   /** Only for tests/development against local bare repos. Never set in production. */
   GITVAULT_GIT_ALLOWED_PROTOCOLS: z.string().default('https'),
@@ -41,6 +43,7 @@ export interface AppConfig {
   runRetentionDays: number;
   stepRetentionDays: number;
   logLevel: 'debug' | 'info' | 'warn' | 'error';
+  localRoots: string[] | undefined;
   gitAllowedProtocols: string;
   githubApiUrl: string;
   githubWebUrl: string;
@@ -70,6 +73,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     runRetentionDays: e.GITVAULT_RUN_RETENTION_DAYS,
     stepRetentionDays: e.GITVAULT_STEP_RETENTION_DAYS,
     logLevel: e.GITVAULT_LOG_LEVEL,
+    localRoots: e.GITVAULT_LOCAL_ROOTS?.split(',').map((r) => r.trim()).filter(Boolean),
     gitAllowedProtocols: e.GITVAULT_GIT_ALLOWED_PROTOCOLS,
     githubApiUrl: e.GITVAULT_GITHUB_API_URL.replace(/\/$/, ''),
     githubWebUrl: e.GITVAULT_GITHUB_WEB_URL.replace(/\/$/, ''),

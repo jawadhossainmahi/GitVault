@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { createJobRequest, IdParam, jobsQuery, updateJobRequest, validateJobRequest } from '@gitvault/contracts';
+import { createJobRequest, gitCheckRequest, IdParam, localInspectRequest, jobsQuery, updateJobRequest, validateJobRequest } from '@gitvault/contracts';
 import type { Container } from '@gitvault/core';
 import { clientIp, parse, toDate } from '../http';
 
@@ -16,6 +16,27 @@ export function jobRoutes(c: Container): Router {
     const draft = parse(validateJobRequest, req.body);
     const v = await c.jobs.validateDraft(draft, { forSave: false });
     res.json({ valid: v.valid, issues: v.issues, warnings: v.warnings, derived: v.derived });
+  });
+
+  // Wizard: read a clone on this computer (branches, remotes). Only inside GITVAULT_LOCAL_ROOTS.
+  r.post('/local/inspect', async (req, res) => {
+    const { path } = parse(localInspectRequest, req.body);
+    const { info, name } = await c.jobs.inspectLocalFolder(path);
+    res.json({
+      path: info.path, name, bare: info.bare, currentBranch: info.currentBranch, remotes: info.remotes,
+      localBranches: [...info.localBranches].map(([n, sha]) => ({ name: n, sha })),
+      remoteBranches: [...info.remoteBranches].map(([key, sha]) => {
+        const slash = key.indexOf('/');
+        return { remote: key.slice(0, slash), name: key.slice(slash + 1), sha };
+      }),
+    });
+  });
+
+  // Wizard: can the owner's own git login reach this URL?
+  r.post('/git/check', async (req, res) => {
+    const { url } = parse(gitCheckRequest, req.body);
+    const out = await c.jobs.checkGitDestination(url);
+    res.json({ url: out.url, name: out.name, branches: [...out.branches].map(([n, sha]) => ({ name: n, sha })) });
   });
 
   r.post('/jobs', async (req, res) => {

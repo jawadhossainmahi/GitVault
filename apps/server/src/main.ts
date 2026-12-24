@@ -24,7 +24,7 @@ async function main(): Promise<void> {
   const git = new GitCliOps({ askpassPath: config.askpassPath ?? (await writeAskpassScript(join(tmpdir(), `gitvault-askpass-${process.pid}`))), allowedProtocols: config.gitAllowedProtocols, logger });
   const container = createContainer({
     db, cipher, hasher: new Argon2Hasher(), provider, git, clock: systemClock, logger, disk: nodeDiskSpace,
-    mirrorsDir: config.mirrorsDir, appVersion: APP_VERSION, auth: { sessionIdleMs: config.sessionIdleMs },
+    mirrorsDir: config.mirrorsDir, ...(config.localRoots ? { localRoots: config.localRoots } : {}), appVersion: APP_VERSION, auth: { sessionIdleMs: config.sessionIdleMs },
     minFreeBytes: config.minFreeDiskBytes,
     defaults: { runRetentionDays: config.runRetentionDays, stepRetentionDays: config.stepRetentionDays, credentialExpiryWarningDays: 14 },
   });

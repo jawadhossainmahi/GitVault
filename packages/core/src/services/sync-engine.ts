@@ -11,6 +11,11 @@ export interface SyncEndpoint {
   url: string;
   auth: GitAuth | null;
   displayName: string; // e.g. "acme/api", used in step messages
+  /**
+   * Where the source's branches live. Default "refs/heads/". A local clone backed up "as on the server"
+   * uses "refs/remotes/origin/", so the owner's own rebases of local branches don't raise alarms.
+   */
+  refPrefix?: string;
 }
 
 export interface SyncTask {
@@ -103,7 +108,8 @@ export class SyncEngine {
 
     // ---------------------------------------------------------------- READ STATE
     say('info', `Reading branches of ${source.displayName}`);
-    const srcHeads = await git.lsRemoteHeads(source.url, source.auth);
+    const srcPrefix = source.refPrefix ?? 'refs/heads/';
+    const srcHeads = await git.lsRemoteHeads(source.url, source.auth, srcPrefix);
     say('info', `Reading branches of ${destination.displayName}`);
     const dstHeads = await git.lsRemoteHeads(destination.url, destination.auth);
 
@@ -129,7 +135,7 @@ export class SyncEngine {
     const active = results.filter((r) => r.error === null);
 
     // ---------------------------------------------------------------- FETCH
-    const toFetch = active.filter((r) => r.srcTip !== null).map((r) => `+refs/heads/${r.sourceBranch}:refs/vault/src/${r.sourceBranch}`);
+    const toFetch = active.filter((r) => r.srcTip !== null).map((r) => `+${srcPrefix}${r.sourceBranch}:refs/vault/src/${r.sourceBranch}`);
     if (toFetch.length > 0) {
       say('info', `Fetching ${toFetch.length} branch(es) from ${source.displayName}`);
       await git.fetch(mirrorPath, source.url, source.auth, toFetch);

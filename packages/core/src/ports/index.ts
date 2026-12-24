@@ -60,9 +60,31 @@ export interface GitProvider {
 }
 
 // ---------- Git CLI ----------
-export interface GitAuth {
+/** A token sent to git through the askpass helper. */
+export interface TokenAuth {
   username: string;
   password: string;
+}
+/**
+ * Use the owner's own git login (SSH agent/keys, credential manager, global git config),
+ * exactly as their own `git push` would. No secret is stored by GitVault.
+ */
+export interface SystemAuth {
+  system: true;
+}
+export type GitAuth = TokenAuth | SystemAuth;
+export const SYSTEM_AUTH: SystemAuth = { system: true };
+export const isSystemAuth = (a: GitAuth | null | undefined): a is SystemAuth => !!a && 'system' in a;
+
+export interface LocalRepositoryInfo {
+  /** Absolute path of the working tree (or the bare repo). */
+  path: string;
+  bare: boolean;
+  currentBranch: string | null;
+  remotes: { name: string; url: string }[];
+  localBranches: Map<string, Sha>;
+  /** "origin/main" → sha (symbolic refs like origin/HEAD are left out). */
+  remoteBranches: Map<string, Sha>;
 }
 
 export type PushStatus = 'created' | 'fast-forwarded' | 'up-to-date' | 'rejected' | 'error';
@@ -78,7 +100,14 @@ export interface PushRefResult {
  */
 export interface GitOps {
   ensureMirror(path: string): Promise<void>;
-  lsRemoteHeads(url: string, auth: GitAuth | null): Promise<Map<string, Sha>>;
+  /** Branches of a remote (or local path). `refPrefix` defaults to "refs/heads/"; keys are names without it. */
+  lsRemoteHeads(url: string, auth: GitAuth | null, refPrefix?: string): Promise<Map<string, Sha>>;
+  /** Refs under `refPrefix` of a repository on this computer (no network). */
+  localRefs(repoPath: string, refPrefix: string): Promise<Map<string, Sha>>;
+  /** Runs `git fetch <remote>` inside the owner's own clone (updates only its remote-tracking refs). */
+  fetchInRepository(repoPath: string, remote: string): Promise<void>;
+  /** Branches and remotes of a repository on this computer; throws VALIDATION if it isn't one. */
+  inspectRepository(path: string): Promise<LocalRepositoryInfo>;
   fetch(mirror: string, url: string, auth: GitAuth | null, refspecs: string[]): Promise<void>;
   hasCommit(mirror: string, sha: Sha): Promise<boolean>;
   isAncestor(mirror: string, ancestor: Sha, descendant: Sha): Promise<boolean>;

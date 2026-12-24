@@ -6,6 +6,7 @@ export interface WorkerOptions {
   version: string;
   heartbeatMs?: number;
   schedulerMs?: number;
+  watcherMs?: number;
   pollMs?: number;
   housekeepingMs?: number;
 }
@@ -31,6 +32,7 @@ export class Worker {
     this.beat();
     this.every(this.opts.heartbeatMs ?? 15_000, () => this.beat());
     this.every(this.opts.schedulerMs ?? 30_000, () => { this.c.scheduler.tick(); });
+    this.every(this.opts.watcherMs ?? 60_000, () => this.c.watcher.tick());
     this.every(this.opts.housekeepingMs ?? 3_600_000, () => this.c.housekeeping.tick());
     this.c.scheduler.tick();
     for (let i = 0; i < this.opts.concurrency; i++) void this.slot(i);

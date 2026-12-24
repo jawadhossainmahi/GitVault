@@ -14,7 +14,7 @@ function seedJob(): { jobId: number; repoId: number; credId: number } {
   const t = now();
   const cred = c.stores.credentials.insert({ publicId: 'p1', label: 'L', provider: 'github', githubLogin: 'me', githubUserId: 1, tokenType: 'fine-grained', tokenCiphertext: 'v1.x', keyId: 'k', tokenLast4: 'abcd', lastValidatedAt: t, createdAt: t, updatedAt: t });
   const repo = c.stores.repos.upsert({ ref: { provider: 'github', githubId: 11, owner: 'me', name: 'a' }, visibility: 'private', ownerType: 'User', permissions: { pull: true, push: true, admin: false }, defaultBranch: 'main', archived: false }, t);
-  const job = c.stores.jobs.insert({ name: 'J', sourceRepositoryId: repo.id, sourceCredentialId: cred.id, destinationRepositoryId: repo.id, destinationCredentialId: cred.id, destinationOwnership: 'owned', allowPublicDestination: false, schedule: { kind: 'interval', minutes: 60 }, scheduleAnchorAt: t, nextRunAt: t, authorizedBy: 'me', authorizationNote: null, enabled: true, mappings: [{ source: 'main', destination: 'backup' }] }, t);
+  const job = c.stores.jobs.insert({ name: 'J', sourceRepositoryId: repo.id, sourceCredentialId: cred.id, destinationRepositoryId: repo.id, destinationCredentialId: cred.id, destinationOwnership: 'owned', allowPublicDestination: false, sourceRefPrefix: 'refs/heads/', sourceFetchFirst: false, watchChanges: false, schedule: { kind: 'interval', minutes: 60 }, scheduleAnchorAt: t, nextRunAt: t, authorizedBy: 'me', authorizationNote: null, enabled: true, mappings: [{ source: 'main', destination: 'backup' }] }, t);
   return { jobId: job.id, repoId: repo.id, credId: cred.id };
 }
 

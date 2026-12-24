@@ -4,6 +4,7 @@ export * from './credential-service';
 export * from './discovery-service';
 export * from './job-service';
 export * from './scheduler';
+export * from './local-watcher';
 export * from './run-queue';
 export * from './run-executor';
 export * from './maintenance';

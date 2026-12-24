@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import type { JobDetail, RestoreResponse, Schedule } from '@gitvault/contracts';
+import type { JobDetail, LocalInspectResponse, RestoreResponse, Schedule } from '@gitvault/contracts';
+import { emptyLocalSource, localBranches } from '../components/local-pickers';
 import { useRunNow } from '../components/JobTable';
 import { BranchPicker, CredentialSelect, ScheduleEditor, type MappingRow } from '../components/pickers';
 import { RunTable } from '../components/RunTable';
@@ -18,15 +19,25 @@ function EditModal({ job, onClose }: { job: JobDetail; onClose: () => void }) {
   const [name, setName] = useState(job.name);
   const [schedule, setSchedule] = useState<Schedule>(job.schedule);
   const [mappings, setMappings] = useState<MappingRow[]>(job.mappings.map((m) => ({ source: m.source, destination: m.destination })));
-  const [srcCred, setSrcCred] = useState(job.sourceCredential.id);
-  const [dstCred, setDstCred] = useState(job.destinationCredential.id);
+  const [srcCred, setSrcCred] = useState(job.sourceCredential?.id ?? null);
+  const [dstCred, setDstCred] = useState(job.destinationCredential?.id ?? null);
+  const ls = job.localSource;
+  const [fetchFirst, setFetchFirst] = useState(ls?.fetchFirst ?? false);
+  const [watchChanges, setWatchChanges] = useState(ls?.watchChanges ?? false);
+  const folder = useQuery({
+    queryKey: ['local-inspect', job.source.fullName],
+    queryFn: () => api.post<LocalInspectResponse>('/local/inspect', { path: job.source.fullName }),
+    enabled: !!ls,
+  });
   const [authorizedBy, setAuthorizedBy] = useState(job.authorizedBy);
   const [note, setNote] = useState(job.authorizationNote ?? '');
   const [error, setError] = useState<string | null>(null);
   const save = useMutation({
     mutationFn: () => api.patch<JobDetail>(`/jobs/${job.id}`, {
       expectedUpdatedAt: job.updatedAt, name: name.trim(), schedule, mappings,
-      sourceCredentialId: srcCred, destinationCredentialId: dstCred,
+      ...(srcCred !== null ? { sourceCredentialId: srcCred } : {}),
+      ...(dstCred !== null ? { destinationCredentialId: dstCred } : {}),
+      ...(ls ? { watchChanges, ...(ls.refMode === 'remote' ? { sourceFetchFirst: fetchFirst } : {}) } : {}),
       authorizedBy: authorizedBy.trim(), authorizationNote: note.trim() || null,
     }),
     onSuccess: () => { void qc.invalidateQueries(); onClose(); },
@@ -40,12 +51,26 @@ function EditModal({ job, onClose }: { job: JobDetail; onClose: () => void }) {
         <p className="text-sm text-slate-500">Source and destination repositories can't change. Create a new job for a different repository.</p>
         <Field label="Name" htmlFor="ename"><Input id="ename" value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <Field label="Schedule"><ScheduleEditor value={schedule} onChange={setSchedule} /></Field>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Source token"><CredentialSelect value={srcCred} onChange={setSrcCred} /></Field>
-          <Field label="Destination token"><CredentialSelect value={dstCred} onChange={setDstCred} /></Field>
-        </div>
+        {(srcCred !== null || dstCred !== null) && (
+          <div className="grid gap-4 sm:grid-cols-2">
+            {srcCred !== null && <Field label="Source token"><CredentialSelect value={srcCred} onChange={setSrcCred} /></Field>}
+            {dstCred !== null && <Field label="Destination token"><CredentialSelect value={dstCred} onChange={setDstCred} /></Field>}
+          </div>
+        )}
+        {ls && (
+          <div className="space-y-2 text-sm">
+            {ls.refMode === 'remote' && <label className="flex items-center gap-2"><input type="checkbox" checked={fetchFirst} onChange={(e) => setFetchFirst(e.target.checked)} /> Run <code>git fetch {ls.remote}</code> before each scheduled backup</label>}
+            <label className="flex items-center gap-2"><input type="checkbox" checked={watchChanges} onChange={(e) => setWatchChanges(e.target.checked)} /> Back up automatically when a selected branch gets new commits</label>
+          </div>
+        )}
         <Field label="Branches">
-          <BranchPicker credentialId={srcCred} githubId={job.source.githubId} ownership={job.destination.ownership} value={mappings} onChange={setMappings} />
+          {ls ? (
+            folder.isPending ? <Loading label="Reading the folder…" />
+              : folder.isError ? <Alert kind="error">{errorMessage(folder.error)}</Alert>
+              : <BranchPicker branches={localBranches({ ...emptyLocalSource, info: folder.data, refMode: ls.refMode, remote: ls.remote ?? 'origin' })} ownership={job.destination.ownership} value={mappings} onChange={setMappings} />
+          ) : (
+            <BranchPicker credentialId={srcCred ?? undefined} githubId={job.source.githubId ?? undefined} ownership={job.destination.ownership} value={mappings} onChange={setMappings} />
+          )}
         </Field>
         <Field label="Authorized by" htmlFor="eauth"><Input id="eauth" value={authorizedBy} onChange={(e) => setAuthorizedBy(e.target.value)} /></Field>
         <Field label="Note" htmlFor="enote"><Textarea id="enote" rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
@@ -61,7 +86,7 @@ function RestoreCard({ jobId }: { jobId: number }) {
   const r = q.data;
   return (
     <div className="space-y-4 text-sm">
-      <p className="text-slate-600 dark:text-slate-400">The backup is a normal GitHub repository. Get your code back with plain Git:</p>
+      <p className="text-slate-600 dark:text-slate-400">The backup is a normal Git repository. Get your code back with plain Git:</p>
       {r.branches.map((b) => (
         <div key={b.destination} className="space-y-1">
           <p className="font-medium"><code>{b.destination}</code> <span className="font-normal text-slate-500">· {b.lastBackedUpSha ? `${shortSha(b.lastBackedUpSha)} backed up ${relativeTime(b.lastBackedUpAt)}` : 'not backed up yet'}</span></p>
@@ -146,9 +171,11 @@ export function JobDetailPage() {
                 ['Schedule', j.enabled ? describeSchedule(j.schedule) : 'Disabled'],
                 ['Next run', j.enabled ? dateTime(j.nextRunAt) : '—'],
                 ['Last success', dateTime(j.lastSuccessAt)],
-                ['Destination', `${j.destination.ownership}, ${j.destination.visibility}`],
-                ['Source token', j.sourceCredential.label],
-                ['Destination token', j.destinationCredential.label],
+                ['Destination', `${j.destination.ownership}${j.destination.visibility ? `, ${j.destination.visibility}` : ''}`],
+                ['Source', j.sourceCredential ? `token "${j.sourceCredential.label}"` : 'folder on this computer, your git login'],
+                ...(j.localSource ? [['Backs up', j.localSource.refMode === 'remote' ? `${j.localSource.remote}/* (the server's branches)${j.localSource.fetchFirst ? ', fetched first' : ''}` : 'local branches']] : []),
+                ...(j.localSource ? [['On new commits', j.localSource.watchChanges ? 'backs up within a minute' : 'waits for the schedule']] : []),
+                ['Destination login', j.destinationCredential ? `token "${j.destinationCredential.label}"` : 'your git login'],
                 ['Authorized by', j.authorizedBy],
                 ...(j.authorizationNote ? [['Note', j.authorizationNote]] : []),
                 ['Created', dateTime(j.createdAt)],

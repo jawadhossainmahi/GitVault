@@ -6,7 +6,7 @@ export const RUN_STATES = [
 ] as const;
 export type RunState = (typeof RUN_STATES)[number];
 
-export const RUN_TRIGGERS = ['scheduled', 'catch_up', 'manual', 'retry', 'recovery'] as const;
+export const RUN_TRIGGERS = ['scheduled', 'catch_up', 'manual', 'retry', 'recovery', 'change'] as const;
 export type RunTrigger = (typeof RUN_TRIGGERS)[number];
 
 export const FINAL_STATES: ReadonlySet<RunState> = new Set([

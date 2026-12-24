@@ -1,4 +1,4 @@
-import { and, eq, lt } from 'drizzle-orm';
+import { and, eq, lt, sql } from 'drizzle-orm';
 import type { RepoInfo } from '../../../ports';
 import type { Db } from '../connection';
 import { mirrors, repositories } from '../schema';
@@ -25,7 +25,18 @@ export class RepositoryStore {
     return this.db
       .insert(repositories)
       .values({ ...values, createdAt: now })
-      .onConflictDoUpdate({ target: [repositories.provider, repositories.githubId], set: values })
+      // The unique index is partial (github_id IS NOT NULL): SQLite needs the same WHERE in the conflict target.
+      .onConflictDoUpdate({ target: [repositories.provider, repositories.githubId], targetWhere: sql`${repositories.githubId} IS NOT NULL`, set: values })
+      .returning()
+      .get();
+  }
+
+  /** A local folder (absolute path) or a git remote URL (credentials already stripped), keyed by location. */
+  upsertLocation(provider: 'local' | 'git', location: string, name: string, now: Date): RepositoryRow {
+    return this.db
+      .insert(repositories)
+      .values({ provider, location, ownerLogin: '', name, lastRefreshedAt: now, createdAt: now })
+      .onConflictDoUpdate({ target: [repositories.provider, repositories.location], targetWhere: sql`${repositories.location} IS NOT NULL`, set: { name, lastRefreshedAt: now } })
       .returning()
       .get();
   }
@@ -36,6 +47,10 @@ export class RepositoryStore {
 
   getByGithubId(githubId: number): RepositoryRow | undefined {
     return this.db.select().from(repositories).where(and(eq(repositories.provider, 'github'), eq(repositories.githubId, githubId))).get();
+  }
+
+  getByLocation(provider: 'local' | 'git', location: string): RepositoryRow | undefined {
+    return this.db.select().from(repositories).where(and(eq(repositories.provider, provider), eq(repositories.location, location))).get();
   }
 
   // ---------- mirrors ----------
@@ -71,4 +86,9 @@ export class RepositoryStore {
   deleteMirror(id: number): void {
     this.db.delete(mirrors).where(eq(mirrors.id, id)).run();
   }
+}
+
+/** How a repository is shown to the owner: "owner/name" for GitHub, the path or URL otherwise. */
+export function repoDisplayName(r: Pick<RepositoryRow, 'provider' | 'ownerLogin' | 'name' | 'location'>): string {
+  return r.provider === 'github' ? `${r.ownerLogin}/${r.name}` : (r.location ?? r.name);
 }

@@ -1,5 +1,6 @@
 import type { JobRecord, JobStore } from '../adapters/db/stores/job-store';
-import type { RepositoryRow, RepositoryStore } from '../adapters/db/stores/repository-store';
+import { repoDisplayName, type RepositoryRow, type RepositoryStore } from '../adapters/db/stores/repository-store';
+import { parseRefPrefix } from '../domain/git-location';
 import type { BranchResultRow, RunRow, RunStore } from '../adapters/db/stores/run-store';
 import type { SystemStore } from '../adapters/db/stores/system-store';
 import { deriveJobHealth, type JobHealth } from '../domain/job-health';
@@ -11,7 +12,8 @@ import type { CredentialService } from './credential-service';
 
 export type JobWarning = 'LFS_DETECTED' | 'SUBMODULES_DETECTED' | 'CREDENTIAL_EXPIRING' | 'CREDENTIAL_EXPIRED';
 
-export interface RepoView { githubId: number; fullName: string; visibility: RepositoryRow['visibility'] }
+/** kind github: owner/name via a token; local: a folder (fullName = path); git: a URL used with your git login. */
+export interface RepoView { kind: RepositoryRow['provider']; githubId: number | null; fullName: string; visibility: RepositoryRow['visibility'] }
 
 export interface JobSummaryView {
   id: number;
@@ -30,8 +32,11 @@ export interface JobSummaryView {
 }
 
 export interface JobDetailView extends JobSummaryView {
-  sourceCredential: { id: number; label: string };
-  destinationCredential: { id: number; label: string };
+  /** null: the owner's git login is used instead of a token. */
+  sourceCredential: { id: number; label: string } | null;
+  destinationCredential: { id: number; label: string } | null;
+  /** Local sources only. */
+  localSource: { refMode: 'remote' | 'local'; remote: string | null; fetchFirst: boolean; watchChanges: boolean } | null;
   mappings: { source: string; destination: string; lastBackedUpSha: string | null; lastBackedUpAt: Date | null; status: 'ok' | 'needs_attention' | 'error' | 'never_run' }[];
   allowPublicDestination: boolean;
   authorizedBy: string;
@@ -89,11 +94,17 @@ export class QueryService {
     const job = this.deps.jobs.get(id);
     if (!job) throw new GitVaultError('NOT_FOUND', 'Job not found.');
     const status = this.deps.runs.branchStatus(id);
-    const credLabel = (cid: number) => { try { return this.deps.credentials.get(cid).label; } catch { return '(deleted)'; } };
+    const cred = (cid: number | null) => {
+      if (cid === null) return null;
+      try { return { id: cid, label: this.deps.credentials.get(cid).label }; } catch { return { id: cid, label: '(deleted)' }; }
+    };
+    const src = this.deps.repos.get(job.sourceRepositoryId)!;
+    const ref = parseRefPrefix(job.sourceRefPrefix);
     return {
       ...this.summary(job),
-      sourceCredential: { id: job.sourceCredentialId, label: credLabel(job.sourceCredentialId) },
-      destinationCredential: { id: job.destinationCredentialId, label: credLabel(job.destinationCredentialId) },
+      sourceCredential: cred(job.sourceCredentialId),
+      destinationCredential: cred(job.destinationCredentialId),
+      localSource: src.provider === 'local' ? { refMode: ref.mode, remote: ref.remote, fetchFirst: job.sourceFetchFirst, watchChanges: job.watchChanges } : null,
       mappings: job.mappings.map((m) => {
         const s = status.get(m.destination);
         const st: JobDetailView['mappings'][number]['status'] = !s ? 'never_run'
@@ -120,7 +131,7 @@ export class QueryService {
     const job = this.deps.jobs.get(run.jobId);
     const src = job ? this.deps.repos.get(job.sourceRepositoryId) : undefined;
     const dst = job ? this.deps.repos.get(job.destinationRepositoryId) : undefined;
-    const ctx = { src: src ? `${src.ownerLogin}/${src.name}` : 'the source', dst: dst ? `${dst.ownerLogin}/${dst.name}` : 'the destination' };
+    const ctx = { src: src ? repoDisplayName(src) : 'the source', dst: dst ? repoDisplayName(dst) : 'the destination' };
     const branches = this.deps.runs.branchResults(id).map((b) => this.branchView(b, ctx));
     return {
       ...this.runSummary(run, job?.name ?? '(deleted job)'),
@@ -174,7 +185,9 @@ export class QueryService {
   restore(id: number) {
     const detail = this.jobDetail(id);
     const dst = this.deps.repos.get(this.deps.jobs.get(id)!.destinationRepositoryId)!;
-    const cloneUrl = this.deps.provider.cloneUrl({ provider: 'github', githubId: dst.githubId, owner: dst.ownerLogin, name: dst.name });
+    const cloneUrl = dst.provider === 'github'
+      ? this.deps.provider.cloneUrl({ provider: 'github', githubId: dst.githubId!, owner: dst.ownerLogin, name: dst.name })
+      : dst.location!;
     const status = this.deps.runs.branchStatus(id);
     const notes: string[] = [];
     const branches = detail.mappings.map((m) => {
@@ -203,6 +216,7 @@ export class QueryService {
       if (s.submodules) warnings.add('SUBMODULES_DETECTED');
     }
     for (const cid of new Set([job.sourceCredentialId, job.destinationCredentialId])) {
+      if (cid === null) continue;
       try {
         const c = this.deps.credentials.get(cid);
         if (c.expired) warnings.add('CREDENTIAL_EXPIRED');
@@ -213,8 +227,8 @@ export class QueryService {
     return {
       id: job.id, name: job.name, enabled: job.enabled, archived: job.archivedAt !== null,
       health: job.archivedAt ? 'disabled' : deriveJobHealth({ enabled: job.enabled, lastRunState: latest?.state ?? null, lastSuccessAt, createdAt: job.createdAt, schedule: job.schedule, now }),
-      source: { githubId: src.githubId, fullName: `${src.ownerLogin}/${src.name}`, visibility: src.visibility },
-      destination: { githubId: dst.githubId, fullName: `${dst.ownerLogin}/${dst.name}`, visibility: dst.visibility, ownership: job.destinationOwnership },
+      source: { kind: src.provider, githubId: src.githubId, fullName: repoDisplayName(src), visibility: src.visibility },
+      destination: { kind: dst.provider, githubId: dst.githubId, fullName: repoDisplayName(dst), visibility: dst.visibility, ownership: job.destinationOwnership },
       branchCount: job.mappings.length,
       schedule: job.schedule,
       nextRunAt: job.enabled && !job.archivedAt ? job.nextRunAt : null,
@@ -249,9 +263,12 @@ export class QueryService {
     };
   }
 
-  private credentialLabels(job: JobRecord): { source: string; destination: string } {
-    const label = (id: number) => { try { return this.deps.credentials.get(id).label; } catch { return 'the token'; } };
-    return { source: label(job.sourceCredentialId), destination: label(job.destinationCredentialId) };
+  private credentialLabels(job: JobRecord): Labels {
+    const label = (id: number | null) => {
+      if (id === null) return 'your git login';
+      try { return this.deps.credentials.get(id).label; } catch { return 'the token'; }
+    };
+    return { source: label(job.sourceCredentialId), destination: label(job.destinationCredentialId), gitLogin: job.sourceCredentialId === null || job.destinationCredentialId === null };
   }
 }
 
@@ -269,12 +286,20 @@ export function explainBranch(b: Pick<BranchResultRow, 'action' | 'attentionReas
   return null;
 }
 
-const ACTIONS: Record<string, (labels: { source: string; destination: string } | null) => string> = {
-  AUTH_INVALID: (l) => `GitHub rejected a token${l ? ` ("${l.source}" or "${l.destination}")` : ''}. Create a new token on GitHub and rotate it in Credentials.`,
+type Labels = { source: string; destination: string; gitLogin: boolean };
+const GIT_LOGIN_HELP = 'Check that your own git login works: run `ssh -T git@github.com` for SSH URLs, or `git ls-remote <url>` in a terminal for HTTPS (your credential manager may need you to sign in again).';
+
+const ACTIONS: Record<string, (labels: Labels | null) => string> = {
+  AUTH_INVALID: (l) => l?.gitLogin && l.source === 'your git login' && l.destination === 'your git login' ? GIT_LOGIN_HELP
+    : `${l?.gitLogin ? `${GIT_LOGIN_HELP} Otherwise: ` : ''}GitHub rejected a token${l ? ` ("${l.source}" or "${l.destination}")` : ''}. Create a new token on GitHub and rotate it in Credentials.`,
   AUTH_EXPIRED: () => 'A token has expired. Create a new token on GitHub and rotate it in Credentials.',
   ORG_APPROVAL_REQUIRED: () => "Authorize the token for the organization's SSO (GitHub → Settings → Developer settings → token → Configure SSO), or ask an admin to approve it.",
-  PERMISSION_DENIED: () => 'Check that the token still has access to both repositories (read for the source, write for the destination).',
-  REPO_NOT_FOUND: () => 'Check that the repository still exists and the token can access it. Your backup is unaffected.',
+  PERMISSION_DENIED: (l) => l?.gitLogin
+    ? 'Check that your git login (or token) can still write to the backup repository and read the source.'
+    : 'Check that the token still has access to both repositories (read for the source, write for the destination).',
+  REPO_NOT_FOUND: (l) => l?.gitLogin
+    ? 'Check that the folder still exists at the same path and the backup URL is still correct. Your backup is unaffected.'
+    : 'Check that the repository still exists and the token can access it. Your backup is unaffected.',
   PROTECTED_BRANCH: () => 'Map to a different destination branch, or relax the branch protection on the destination.',
   FILE_TOO_LARGE: () => 'The source contains a file over 100 MB, which GitHub refuses. This branch cannot be backed up to GitHub as-is.',
   PUSH_TOO_LARGE: () => 'A single commit is larger than GitHub accepts. This branch cannot be pushed to GitHub as-is.',
@@ -283,7 +308,7 @@ const ACTIONS: Record<string, (labels: { source: string; destination: string } |
   VALIDATION: () => 'Open the job and review its settings.',
 };
 
-function suggestAction(run: RunRow, branches: BranchResultView[], labels: { source: string; destination: string } | null): string | null {
+function suggestAction(run: RunRow, branches: BranchResultView[], labels: Labels | null): string | null {
   if (run.state === 'retrying') return 'GitVault will retry automatically.';
   if (run.state === 'interrupted') return 'GitVault was stopped during this backup; it has been restarted automatically.';
   const code = run.errorCategory ?? branches.find((b) => b.error)?.error?.code;

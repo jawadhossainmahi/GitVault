@@ -94,7 +94,8 @@ All settings are environment variables. The defaults in the image suit the compo
 | `GITVAULT_RUN_RETENTION_DAYS` / `GITVAULT_STEP_RETENTION_DAYS` | `180` / `30` | Initial values; change later in Settings |
 | `GITVAULT_LOG_LEVEL` | `info` | `debug` / `info` / `warn` / `error` |
 | `GITVAULT_DB_PATH`, `GITVAULT_MIRRORS_DIR`, `GITVAULT_MASTER_KEY_FILE`, `GITVAULT_MIGRATIONS_DIR`, `GITVAULT_WEB_DIST`, `GITVAULT_ASKPASS_PATH` | set in the Dockerfile | Paths; change only for a non-Docker install |
-| `GITVAULT_GIT_ALLOWED_PROTOCOLS` | `https` | Leave as is (tests use `file`) |
+| `GITVAULT_GIT_ALLOWED_PROTOCOLS` | `https` | Leave as is (tests use `file`). Jobs using your own git login always allow `file`, `https` and `ssh` |
+| `GITVAULT_LOCAL_ROOTS` | the home folder | Comma-separated absolute folders that local sources may be in |
 
 Changing the port, e.g. to 9090: set `ports: ["127.0.0.1:9090:8080"]` and `GITVAULT_ALLOWED_HOSTS: localhost:9090,127.0.0.1:9090`.
 
@@ -120,6 +121,8 @@ npm run dev:web      # UI with hot reload on http://localhost:5173 (proxies /api
 ```
 
 Checks: `npm run typecheck && npm test && npm run build && npm run test:e2e`.
+
+**Local sources** (backing up a clone on this PC with your own git login) are meant for this native setup: run the bundled `node dist/server/main.mjs` and `node dist/worker/main.mjs` as your user, from a shell that has your SSH agent. Docker containers don't have your folders or git login. See [11-local-sources.md](11-local-sources.md) §5.
 Schema change: edit `packages/core/src/adapters/db/schema.ts`, then `npm run db:generate`, then commit the new SQL in `packages/core/drizzle/`.
 
 ## 9. Troubleshooting

@@ -276,3 +276,44 @@ describe('system', () => {
     expect(audit.body.items.some((a: { action: string }) => a.action.startsWith('auth.'))).toBe(true);
   });
 });
+
+describe('local sources over the API', () => {
+  it('inspects a folder, checks a git URL and creates a token-free job', async () => {
+    const cookie = await login();
+    const a = api(cookie);
+    const server = c.sb.bare('team');
+    const backup = c.sb.bare('mine');
+    const w = c.sb.work('clone', server);
+    w.commit('one');
+    w.push('main');
+
+    const inspect = await a.post('/api/local/inspect', { path: w.dir });
+    expect(inspect.status).toBe(200);
+    expect(inspect.body.localBranches.map((b: { name: string }) => b.name)).toEqual(['main']);
+    expect(inspect.body.remotes[0].name).toBe('origin');
+
+    const outside = await a.post('/api/local/inspect', { path: '/etc' });
+    expect(outside.status).toBe(400);
+    expect(outside.body.error.message).toMatch(/only read folders inside/);
+
+    const check = await a.post('/api/git/check', { url: `file://${backup}` });
+    expect(check.status).toBe(200);
+    expect(check.body.branches).toEqual([]);
+    const leaky = await a.post('/api/git/check', { url: 'https://me:pw@example.com/x.git' });
+    expect(leaky.status).toBe(400);
+
+    const created = await a.post('/api/jobs', {
+      name: 'Folder backup',
+      source: { kind: 'local', path: w.dir, refMode: 'local' },
+      destination: { kind: 'git', url: `file://${backup}`, ownership: 'owned' },
+      mappings: [{ source: 'main', destination: 'main' }],
+      schedule: { kind: 'interval', minutes: 60 },
+      authorizedBy: 'Me',
+      watchChanges: true,
+    });
+    expect(created.status).toBe(201);
+    expect(created.body.sourceCredential).toBeNull();
+    expect(created.body.source.kind).toBe('local');
+    expect(created.body.localSource).toEqual({ refMode: 'local', remote: null, fetchFirst: false, watchChanges: true });
+  });
+});

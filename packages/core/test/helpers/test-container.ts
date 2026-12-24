@@ -23,7 +23,7 @@ export async function testContainer() {
   const git = new GitCliOps({ askpassPath: await writeAskpassScript(join(sb.root, 'bin')), allowedProtocols: 'file', logger: silentLogger });
   const c = createContainer({
     db, cipher: new AesGcmCipher(TEST_KEY), hasher: new InsecureTestHasher(), provider: github, git, clock,
-    logger: silentLogger, mirrorsDir: join(sb.root, 'mirrors'), appVersion: 'test', minFreeBytes: 0,
+    logger: silentLogger, mirrorsDir: join(sb.root, 'mirrors'), appVersion: 'test', minFreeBytes: 0, localRoots: [sb.root],
   });
   return { ...c, db, dbPath, clock, github, sb, cleanup: () => { db.$client.close(); sb.cleanup(); } };
 }

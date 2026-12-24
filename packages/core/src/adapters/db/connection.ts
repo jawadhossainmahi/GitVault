@@ -50,7 +50,19 @@ export function runMigrations(db: Db, migrationsDir: string, dbPath: string, now
     db.$client.prepare('VACUUM INTO ?').run(backup);
     pruneBackups(dir, 5);
   }
-  migrate(db, { migrationsFolder: migrationsDir });
+  // Some migrations rebuild tables (SQLite can't alter a column). With foreign keys ON, dropping the old
+  // table would cascade-delete child rows, so migrate with them OFF (they can't change inside the
+  // migration transaction) and verify integrity before turning them back on.
+  db.$client.pragma('foreign_keys = OFF');
+  try {
+    migrate(db, { migrationsFolder: migrationsDir });
+    const broken = db.$client.pragma('foreign_key_check') as unknown[];
+    if (broken.length > 0) {
+      throw new Error(`Database migration left ${broken.length} broken reference(s). Restore the pre-migration copy${backup ? ` at ${backup}` : ''}.`);
+    }
+  } finally {
+    db.$client.pragma('foreign_keys = ON');
+  }
   return { applied: appliedMigrationCount(db) - before, backup };
 }
 

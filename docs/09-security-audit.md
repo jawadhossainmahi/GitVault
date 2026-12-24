@@ -95,3 +95,15 @@ Method: threat-model review against the code, a targeted grep sweep, the automat
 2. Keep `secrets/master_key` backed up **separately** from the database backup. Without it the stored tokens can't be decrypted. Recovery: re-add the tokens.
 3. Leave the port bound to `127.0.0.1`. To reach GitVault from other devices, use an HTTPS reverse proxy and add its host name to `GITVAULT_ALLOWED_HOSTS`.
 4. Do the manual checks in 08-testing.md §5.
+
+## 7. Addendum (2026-12-25): local sources and the owner's git login
+
+See [11-local-sources.md](11-local-sources.md) §4. New accepted risks:
+
+| # | Risk | Why accepted | Mitigation |
+|---|---|---|---|
+| R8 | Jobs without tokens use the owner's whole git login (SSH keys, credential manager), which is broader than a scoped PAT | The owner asked for it; nothing secret is stored in GitVault | Only URLs the owner typed are contacted; credentials in URLs are refused; folders limited to `GITVAULT_LOCAL_ROOTS`; same login/CSRF protection on the API |
+| R9 | `git fetch` inside the owner's clone honours that repository's config (`core.sshCommand`, credential helpers) | Same as the owner running `git fetch`; needed for SSH setups | Hooks and fsmonitor disabled; `safe.directory` ownership check kept; docs say to add only trusted folders |
+| R10 | Visibility of a git-URL destination can't be checked | No API for arbitrary servers | `VISIBILITY_UNKNOWN` warning on every such job |
+
+Verified by tests: paths outside the roots and relative paths refused; URLs with user/password/token, `http://`, `ext::` and a leading `-` refused; a folder backed up into its own remote refused; remote URLs shown with credentials stripped; `fetchInRepository` refuses option-like remote names and changes only `refs/remotes/*`.

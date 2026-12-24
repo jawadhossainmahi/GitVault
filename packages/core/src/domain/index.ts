@@ -6,3 +6,4 @@ export * from './sync-decision';
 export * from './run-state';
 export * from './schedule';
 export * from './job-health';
+export * from './git-location';

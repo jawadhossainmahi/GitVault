@@ -67,7 +67,7 @@ async function main() {
     GITVAULT_PORT: String(port), GITVAULT_BIND_HOST: '127.0.0.1', GITVAULT_ALLOWED_HOSTS: `127.0.0.1:${port}`,
     GITVAULT_DB_PATH: join(tmp, 'data', 'gitvault.sqlite'), GITVAULT_MIRRORS_DIR: join(tmp, 'mirrors'),
     GITVAULT_MASTER_KEY_FILE: keyFile, GITVAULT_MIN_FREE_DISK_MB: '0', GITVAULT_LOG_LEVEL: 'warn',
-    GITVAULT_GITHUB_API_URL: `http://127.0.0.1:${fake.port}`, GITVAULT_GITHUB_WEB_URL: `file://${gh}`, GITVAULT_GIT_ALLOWED_PROTOCOLS: 'file',
+    GITVAULT_GITHUB_API_URL: `http://127.0.0.1:${fake.port}`, GITVAULT_GITHUB_WEB_URL: `file://${gh}`, GITVAULT_GIT_ALLOWED_PROTOCOLS: 'file', GITVAULT_LOCAL_ROOTS: tmp,
   };
   mkdirSync(join(tmp, 'data'), { recursive: true });
   for (const p of ['server', 'worker']) {
@@ -106,11 +106,13 @@ async function main() {
 
   // ---- 3. create a job with the wizard
   await c.goto(`${base}/jobs/new`);
+  await c.click('GitHub, with a token');
   await c.select('#src-cred', 1);
   await c.click('acme/api');
   await c.waitText('Selected acme/api');
   await shot('wizard-source');
   await c.click('Next');
+  await c.click('GitHub, with a token');
   await c.select('#dst-cred', 1);
   await c.click('me/api-backup');
   await c.waitText('Selected me/api-backup');
@@ -175,11 +177,50 @@ async function main() {
   log('run detail shows the explanation and suggested action');
   await shot('run-detail');
 
-  // ---- 8. restore instructions + settings + logout
+  // ---- 8. restore instructions
   await c.evaluate('history.back()');
   await c.click('Restore');
   await c.waitText('git clone');
   await shot('restore');
+
+  // ---- 9. local folder → git URL with the owner's own git login (no token), then auto-backup on new commits
+  const localBackup = join(tmp, 'local-backup.git');
+  git(tmp, 'init', '--bare', '-b', 'main', localBackup);
+  git(work, 'fetch', '--quiet', 'origin');
+  await c.goto(`${base}/jobs/new`);
+  await c.type('#local-path', work);
+  await c.click('Check');
+  await c.waitText('Found');
+  await shot('wizard-local-source');
+  await c.click('Next');
+  await c.type('#git-url', `file://${localBackup}`);
+  await c.click('Check');
+  await c.waitText('Your git login can reach');
+  await c.click('Next');
+  await c.check('main');
+  await c.click('Next');
+  await c.type('#auth', 'Me, my own clone');
+  await c.waitFor(`![...document.querySelectorAll('button')].find(b => b.innerText.trim() === 'Create job').disabled`, 'server validation to pass (local job)');
+  await c.click('Create job');
+  await c.waitText('Recent runs');
+  const originMain = () => git(work, 'rev-parse', 'refs/remotes/origin/main');
+  const d3 = Date.now() + 30_000;
+  while (Date.now() < d3 && head(localBackup, 'main') !== originMain()) await new Promise((r) => setTimeout(r, 300));
+  if (head(localBackup, 'main') !== originMain()) throw new Error('local-folder backup did not arrive');
+  await c.waitText('Healthy', 15_000);
+  log('local folder backed up to a git URL with the owner\'s git login (no token)');
+  await shot('job-local');
+  writeFileSync(join(work, 'watched.txt'), 'watched\n');
+  git(work, 'add', '.');
+  git(work, 'commit', '-m', 'watched');
+  git(work, 'push', 'origin', 'main'); // moves origin/main in the clone: the watcher sees it
+  const d4 = Date.now() + 90_000;
+  while (Date.now() < d4 && head(localBackup, 'main') !== originMain()) await new Promise((r) => setTimeout(r, 500));
+  if (head(localBackup, 'main') !== originMain()) throw new Error('watcher did not back up the new commit');
+  await c.waitText('New commits', 15_000);
+  log('new commit in the folder backed up automatically by the watcher (trigger "New commits")');
+
+  // ---- 10. settings + logout
   await c.click('Settings');
   await c.waitText('Audit log');
   await shot('settings');

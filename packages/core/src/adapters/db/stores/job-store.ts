@@ -10,10 +10,14 @@ export interface JobRecord {
   id: number;
   name: string;
   sourceRepositoryId: number;
-  sourceCredentialId: number;
+  /** null: the owner's own git login is used (local sources, git-URL destinations). */
+  sourceCredentialId: number | null;
   destinationRepositoryId: number;
-  destinationCredentialId: number;
+  destinationCredentialId: number | null;
   destinationOwnership: Ownership;
+  sourceRefPrefix: string;
+  sourceFetchFirst: boolean;
+  watchChanges: boolean;
   allowPublicDestination: boolean;
   schedule: Schedule;
   scheduleAnchorAt: Date;
@@ -64,6 +68,7 @@ export class JobStore {
       sourceRepositoryId: r.sourceRepositoryId, sourceCredentialId: r.sourceCredentialId,
       destinationRepositoryId: r.destinationRepositoryId, destinationCredentialId: r.destinationCredentialId,
       destinationOwnership: r.destinationOwnership, allowPublicDestination: r.allowPublicDestination,
+      sourceRefPrefix: r.sourceRefPrefix, sourceFetchFirst: r.sourceFetchFirst, watchChanges: r.watchChanges,
       schedule: rowToSchedule(r), scheduleAnchorAt: r.scheduleAnchorAt, nextRunAt: r.nextRunAt,
       authorizedBy: r.authorizedBy, authorizationNote: r.authorizationNote,
       enabled: r.enabled, archivedAt: r.archivedAt, createdAt: r.createdAt, updatedAt: r.updatedAt,
@@ -78,6 +83,7 @@ export class JobStore {
       sourceRepositoryId: job.sourceRepositoryId, sourceCredentialId: job.sourceCredentialId,
       destinationRepositoryId: job.destinationRepositoryId, destinationCredentialId: job.destinationCredentialId,
       destinationOwnership: job.destinationOwnership, allowPublicDestination: job.allowPublicDestination,
+      sourceRefPrefix: job.sourceRefPrefix, sourceFetchFirst: job.sourceFetchFirst, watchChanges: job.watchChanges,
       ...scheduleToColumns(job.schedule),
       scheduleAnchorAt: job.scheduleAnchorAt, nextRunAt: job.nextRunAt,
       authorizedBy: job.authorizedBy, authorizationNote: job.authorizationNote, enabled: job.enabled,

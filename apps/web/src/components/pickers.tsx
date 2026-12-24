@@ -105,14 +105,20 @@ export const SHARED_PREFIX = 'gitvault/';
 export const defaultDestination = (branch: string, ownership: 'owned' | 'shared') => (ownership === 'shared' ? `${SHARED_PREFIX}${branch}` : branch);
 
 /** Choose source branches and where each one lands in the destination. */
-export function BranchPicker({ credentialId, githubId, ownership, value, onChange, issues }: {
-  credentialId: number; githubId: number; ownership: 'owned' | 'shared'; value: MappingRow[]; onChange: (m: MappingRow[]) => void; issues?: Record<number, string>;
+/** Either a GitHub repository (credentialId + githubId: branches are fetched) or a ready list (`branches`). */
+export function BranchPicker({ credentialId, githubId, branches, ownership, value, onChange, issues }: {
+  credentialId?: number; githubId?: number; branches?: { name: string; isDefault: boolean }[];
+  ownership: 'owned' | 'shared'; value: MappingRow[]; onChange: (m: MappingRow[]) => void; issues?: Record<number, string>;
 }) {
   const [search, setSearch] = useState('');
-  const q = useQuery({
-    queryKey: keys.branches(credentialId, githubId),
+  const fetched = useQuery({
+    queryKey: keys.branches(credentialId ?? 0, githubId ?? 0),
     queryFn: () => api.get<{ items: Branch[]; cachedAt: string }>(`/credentials/${credentialId}/repositories/${githubId}/branches`),
+    enabled: !branches && !!credentialId && !!githubId,
   });
+  const q = branches
+    ? { isPending: false, isError: false, error: null, data: { items: branches.map((b): Pick<Branch, 'name' | 'isDefault' | 'selectable' | 'reason'> => ({ ...b, selectable: true, reason: null })) } }
+    : fetched;
   const selected = new Map(value.map((m) => [m.source, m]));
   const toggle = (b: string) => {
     if (selected.has(b)) onChange(value.filter((m) => m.source !== b));
