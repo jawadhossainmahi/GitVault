@@ -101,7 +101,7 @@ async function main() {
   await c.type('#password', 'correct horse battery staple');
   await c.type('#confirm', 'correct horse battery staple');
   await c.click('Create account');
-  await c.waitText('Recent backup activity');
+  await c.waitText('Protect your first repository'); // first run: a welcome panel, not empty charts
   const wantDark = process.env.E2E_COLOR_SCHEME === 'dark';
   if (await c.evaluate(`document.documentElement.classList.contains('dark')`) !== wantDark) throw new Error('theme does not follow the OS colour scheme');
   log('owner account created, overview shown in the OS colour scheme');
@@ -157,7 +157,7 @@ async function main() {
   await shot('wizard-confirm');
   await c.click('Create job');
   await c.waitText('Recent runs');
-  await c.waitText("Someone else's code · permission from Team lead, e2e test");
+  await c.waitText('Permission: Team lead, e2e test');
   log('job created via the wizard (server-validated, permission recorded), first run queued');
 
   // ---- 4. the worker backs it up
@@ -233,8 +233,10 @@ async function main() {
   await c.evaluate(`[...document.querySelectorAll('a')].find(a => /^#\\d+$/.test(a.innerText.trim())).click()`);
   await c.waitText('What to do');
   await c.waitText('Needs attention');
+  await c.waitText('Change branch mapping'); // the problem comes with its fixes
+  await c.waitText('backup kept at');
   if (!/^\/runs\/[A-Za-z0-9_-]{22}$/.test(await c.evaluate('location.pathname'))) throw new Error('run URL shows a raw id');
-  log('run detail shows the explanation and suggested action');
+  log('run detail shows the explanation, the fixes and where the backup was kept');
   await shot('run-detail');
 
   // ---- 8. restore instructions
