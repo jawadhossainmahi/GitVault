@@ -119,7 +119,7 @@ export function JobWizardPage() {
   };
 
   return (
-    <>
+    <div className="max-w-[56rem]">
       <PageHeader
         back={{ to: '/jobs', label: 'Repositories' }}
         title="New backup"
@@ -202,22 +202,32 @@ export function JobWizardPage() {
         )}
 
         {step === 3 && (
-          <div className="space-y-5">
-            <Field label="Job name" htmlFor="name"><Input id="name" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} /></Field>
-            <Field label="Schedule">
-              <ScheduleEditor value={schedule} onChange={setSchedule} />
-              {v?.derived.nextRuns && <p className="text-xs text-muted">Next runs: {v.derived.nextRuns.map(dateTime).join(' · ')}</p>}
-            </Field>
-            <AuthorizationField idPrefix="auth" value={authorizedBy} onChange={setAuthorizedBy} />
-            <Field label="Note" htmlFor="note" optional><Textarea id="note" rows={2} value={authorizationNote} onChange={(e) => setAuthorizationNote(e.target.value)} maxLength={2000} /></Field>
-            <Check checked={runImmediately} onChange={setRunImmediately} label="Run the first backup right away" />
-
-            <div className="rounded-lg border border-line bg-elevated p-4 text-sm">
-              <p className="font-semibold text-fg">Summary</p>
-              <p className="mt-1.5 break-all font-mono text-[12.5px] text-fg">{sourceKind === 'local' ? local.info?.path : sourceName} → {destKind === 'git' ? gitDest.checked?.url : destName}</p>
-              <ul className="mt-2 space-y-0.5 font-mono text-[12.5px] text-muted">{mappings.map((m) => <li key={m.source}>{m.source} → {m.destination}</li>)}</ul>
-              <p className="mt-3 text-[13px] leading-relaxed text-muted">{describeSchedule(schedule)}. Fast-forward only: if the destination ever has commits the source doesn't, GitVault stops and asks you. It never overwrites or deletes.</p>
+          <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_272px] lg:items-start lg:gap-6">
+            <div className="space-y-5">
+              <Field label="Job name" htmlFor="name"><Input id="name" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} /></Field>
+              <Field label="Schedule">
+                <ScheduleEditor value={schedule} onChange={setSchedule} />
+                {v?.derived.nextRuns && <p className="text-xs leading-relaxed text-muted">Next runs: {v.derived.nextRuns.map(dateTime).join(' · ')}</p>}
+              </Field>
+              <AuthorizationField idPrefix="auth" value={authorizedBy} onChange={setAuthorizedBy} />
+              <Field label="Note" htmlFor="note" optional><Textarea id="note" rows={2} value={authorizationNote} onChange={(e) => setAuthorizationNote(e.target.value)} maxLength={2000} /></Field>
+              <Check checked={runImmediately} onChange={setRunImmediately} label="Run the first backup right away" />
             </div>
+
+            {/* Beside the form on wide screens, so the whole job is visible while the last details are filled in. */}
+            <aside aria-label="Summary" className="mt-6 rounded-xl border border-line bg-elevated p-4 text-sm lg:sticky lg:top-24 lg:mt-0">
+              <p className="font-semibold text-fg">Summary</p>
+              <dl className="mt-3 space-y-3">
+                <div><dt className="text-xs text-muted">From</dt><dd className="mt-0.5 break-all font-mono text-[12.5px] text-fg">{sourceKind === 'local' ? local.info?.path : sourceName}</dd></div>
+                <div><dt className="text-xs text-muted">To</dt><dd className="mt-0.5 break-all font-mono text-[12.5px] text-fg">{destKind === 'git' ? gitDest.checked?.url : destName}</dd></div>
+                <div>
+                  <dt className="text-xs text-muted">Branches</dt>
+                  <dd><ul className="mt-0.5 space-y-0.5 font-mono text-[12.5px] text-fg">{mappings.map((m) => <li key={m.source} className="break-all">{m.source}{m.destination !== m.source && <span className="text-muted"> → {m.destination}</span>}</li>)}</ul></dd>
+                </div>
+                <div><dt className="text-xs text-muted">When</dt><dd className="mt-0.5 text-fg">{describeSchedule(schedule)}</dd></div>
+              </dl>
+              <p className="mt-4 border-t border-line pt-3 text-[12.5px] leading-relaxed text-muted">Fast-forward only: if the backup ever has commits the source doesn't, GitVault stops and asks you. It never overwrites or deletes.</p>
+            </aside>
           </div>
         )}
 
@@ -238,7 +248,7 @@ export function JobWizardPage() {
           )}
         </div>
       </Card>
-    </>
+    </div>
   );
 }
 

@@ -172,6 +172,8 @@ export function ScheduleEditor({ value, onChange }: { value: Schedule; onChange:
   const tz = browserTimeZone();
   const [kind, setKind] = useState<Schedule['kind']>(value.kind);
   useEffect(() => setKind(value.kind), [value.kind]);
+  // A minutes box only when asked for (or the saved interval isn't one of the presets).
+  const [custom, setCustom] = useState(value.kind === 'interval' && !PRESETS.includes(value.minutes));
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap gap-2" role="radiogroup">
@@ -186,14 +188,20 @@ export function ScheduleEditor({ value, onChange }: { value: Schedule; onChange:
       {value.kind === 'interval' && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
           Every
-          <Select className="h-9 w-auto" value={PRESETS.includes(value.minutes) ? value.minutes : 'custom'}
-            onChange={(e) => e.target.value !== 'custom' && onChange({ kind: 'interval', minutes: Number(e.target.value) })}>
+          <Select className="h-9 w-auto" aria-label="Interval" value={custom ? 'custom' : value.minutes}
+            onChange={(e) => {
+              if (e.target.value === 'custom') { setCustom(true); return; }
+              setCustom(false);
+              onChange({ kind: 'interval', minutes: Number(e.target.value) });
+            }}>
             {PRESETS.map((m) => <option key={m} value={m}>{m >= 1440 ? `${m / 1440} day` : `${m / 60} hour${m === 60 ? '' : 's'}`}</option>)}
-            {!PRESETS.includes(value.minutes) && <option value="custom">{value.minutes} minutes</option>}
+            <option value="custom">Custom…</option>
           </Select>
-          <span className="text-muted">or</span>
-          <Input type="number" min={15} max={10080} className="h-9 w-24" value={value.minutes}
-            onChange={(e) => onChange({ kind: 'interval', minutes: Number(e.target.value) || 15 })} aria-label="Minutes" /> minutes
+          {custom && <>
+            <Input type="number" min={15} max={10080} className="h-9 w-24" value={value.minutes} autoFocus
+              onChange={(e) => onChange({ kind: 'interval', minutes: Number(e.target.value) || 15 })} aria-label="Minutes" />
+            <span>minutes</span><span className="text-xs text-muted">(15 or more)</span>
+          </>}
         </div>
       )}
       {value.kind === 'daily' && (
