@@ -8,7 +8,7 @@ import { Menu } from '../components/menu';
 import { useToast } from '../components/toast';
 import { Alert, Badge, Button, Card, ConfirmDialog, Empty, ErrorState, Field, Input, Modal, PageHeader, SearchInput, SkeletonRows } from '../components/ui';
 import { api, ApiError, applyFieldErrors, errorMessage } from '../lib/api';
-import { dateTime, relativeTime } from '../lib/format';
+import { date, dateTime, relativeTime } from '../lib/format';
 import { keys, useCredentials } from '../lib/queries';
 
 function TokenHelp() {
@@ -148,7 +148,7 @@ function RenameModal({ cred, onClose }: { cred: Credential; onClose: () => void 
 function expiryBadge(c: Credential) {
   if (c.expired) return <Badge tone="danger" icon="xCircle">Expired</Badge>;
   if (c.expiringSoon) return <Badge tone="warning" icon="clock" title={dateTime(c.expiresAt)}>Expires {relativeTime(c.expiresAt)}</Badge>;
-  if (c.expiresAt) return <Badge tone="success" icon="checkCircle" title={dateTime(c.expiresAt)}>Valid until {new Date(c.expiresAt).toLocaleDateString()}</Badge>;
+  if (c.expiresAt) return <Badge tone="success" icon="checkCircle" title={dateTime(c.expiresAt)}>Valid until {date(c.expiresAt)}</Badge>;
   return <Badge tone="warning" icon="alert" title="Tokens without an expiry date stay valid until revoked">No expiry date</Badge>;
 }
 

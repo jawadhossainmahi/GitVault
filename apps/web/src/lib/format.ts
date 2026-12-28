@@ -28,6 +28,16 @@ export function dateTime(iso: string | null | undefined): string {
   return iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '—';
 }
 
+/** "Jun 30, 2027": one date style everywhere (the same as dateTime without the time). */
+export function date(iso: string | null | undefined): string {
+  return iso ? new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' }) : '—';
+}
+
+/** "8:26 PM": time of day only. `seconds` for logs and run timings. */
+export function time(iso: string | null | undefined, seconds = false): string {
+  return iso ? new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', ...(seconds ? { second: '2-digit' } : {}) }) : '—';
+}
+
 export function duration(ms: number | null | undefined): string {
   if (ms == null) return '—';
   if (ms < 1000) return `${ms} ms`;
