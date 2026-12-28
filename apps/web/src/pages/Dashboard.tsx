@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { Link } from 'react-router';
 import type { JobSummary, RunSummary } from '@gitvault/contracts';
 import { BarChart, bucketByDay, OUTCOME_SERIES, ShareBar } from '../components/charts';
@@ -7,7 +8,7 @@ import { JobTable } from '../components/JobTable';
 import { PROBLEM_STATUSES, REPO_STATUS, repoStatus, RepoStatusBadge, RunStateIcon } from '../components/status';
 import { Alert, Card, Empty, ErrorState, LinkButton, Metric, PageHeader, SkeletonRows } from '../components/ui';
 import { cn } from '../lib/cn';
-import { countdown, dateTime, describeSchedule, relativeTime, TRIGGER_TEXT } from '../lib/format';
+import { countdown, dateTime, describeSchedule, relativeTime, time, TRIGGER_TEXT } from '../lib/format';
 import { useDashboard, useRuns } from '../lib/queries';
 
 function runSummaryText(r: RunSummary): string {
@@ -88,7 +89,7 @@ function Upcoming({ jobs }: { jobs: JobSummary[] }) {
             </div>
             <div className="shrink-0 text-right">
               <p className={cn('text-sm font-semibold tabular-nums', i === 0 ? 'text-accent-text' : 'text-fg')}>{countdown(j.nextRunAt)}</p>
-              <p className="text-[11px] text-muted">{new Date(j.nextRunAt!).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</p>
+              <p className="text-[11px] text-muted">{time(j.nextRunAt)}</p>
             </div>
           </Link>
         </li>
@@ -98,6 +99,47 @@ function Upcoming({ jobs }: { jobs: JobSummary[] }) {
 }
 
 const fmt = (n: number) => n.toLocaleString();
+
+const FIRST_STEPS = [
+  { icon: 'folder', title: 'Pick what to back up', text: 'A folder on this computer (your own git login, no token) or a GitHub repository.' },
+  { icon: 'repo', title: 'Pick where it goes', text: 'A repository you control, for example a new, empty, private repo on GitHub.' },
+  { icon: 'clock', title: 'Pick when', text: 'Every few hours, once a day, or as soon as new commits appear in the folder.' },
+] as const;
+
+/** Shown instead of empty tiles and charts until the first backup job exists. */
+function Welcome({ workerHealthy }: { workerHealthy: boolean }) {
+  return (
+    <Card className="overflow-hidden">
+      <div className="mx-auto max-w-3xl py-4 text-center sm:py-8">
+        <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-accent text-accent-fg shadow-sm"><Icon name="vault" className="h-6 w-6" /></span>
+        <h2 className="mt-4 text-xl font-bold tracking-tight text-fg sm:text-2xl">Protect your first repository</h2>
+        <p className="mx-auto mt-2 max-w-xl text-sm leading-relaxed text-muted">
+          GitVault copies the branches you choose, with their full history, to a repository you control. It runs on a schedule and never overwrites or deletes anything.
+        </p>
+        <ol className="mt-7 grid gap-3 text-left sm:grid-cols-3">
+          {FIRST_STEPS.map((st, i) => (
+            <li key={st.title} className="animate-rise-in rounded-xl border border-line bg-surface p-4" style={{ '--stagger': i + 2 } as CSSProperties}>
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent-soft text-[12px] font-bold text-accent-text tabular-nums">{i + 1}</span>
+                <Icon name={st.icon} className="h-4 w-4 text-muted" />
+              </div>
+              <p className="mt-3 text-sm font-semibold text-fg">{st.title}</p>
+              <p className="mt-1 text-[13px] leading-relaxed text-muted">{st.text}</p>
+            </li>
+          ))}
+        </ol>
+        <div className="mt-7 flex flex-wrap items-center justify-center gap-2">
+          <LinkButton to="/jobs/new" size="lg"><Icon name="plus" className="h-4 w-4" />Create your first backup</LinkButton>
+          <LinkButton to="/credentials" variant="ghost" size="lg">Add a GitHub token</LinkButton>
+        </div>
+        <p className={cn('mt-5 inline-flex items-center gap-2 text-xs', workerHealthy ? 'text-muted' : 'text-danger-text')}>
+          <span className={cn('h-2 w-2 rounded-full', workerHealthy ? 'bg-success' : 'bg-danger')} aria-hidden />
+          {workerHealthy ? 'The backup worker is running and ready.' : 'The backup worker is not running: start GitVault with npm start.'}
+        </p>
+      </div>
+    </Card>
+  );
+}
 
 /** Default arrangement; the owner can drag panels anywhere (saved in this browser). */
 const DEFAULT_LAYOUT: DashboardLayout = [['kpis'], ['runs', 'upcoming'], ['commits', 'attention'], ['activity', 'outcomes'], ['repos']];
@@ -143,6 +185,7 @@ export function DashboardPage() {
         </div>
       )}
 
+      {d && stats && jobs.length === 0 && stats.archivedJobs === 0 && stats.totals.runs === 0 ? <Welcome workerHealthy={d.worker.healthy} /> : (
       <DashboardGrid storageKey="gitvault-dashboard-layout" defaultLayout={DEFAULT_LAYOUT} widgets={[
         { id: 'kpis', title: 'Key figures', weight: 4, minWidth: 640, node: (
       <Card flush className="overflow-hidden">
@@ -218,6 +261,7 @@ export function DashboardPage() {
       </Card>
         ) },
       ]} />
+      )}
     </>
   );
 }
