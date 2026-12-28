@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import type { BranchResult, RunDetail, StepsResponse } from '@gitvault/contracts';
 import { Icon } from '../components/icons';
+import { RunProgressPanel } from '../components/run-progress';
 import { RunStateBadge } from '../components/status';
 import { useToast } from '../components/toast';
 import { useRunNow } from '../components/JobTable';
@@ -68,7 +69,7 @@ function StepLog({ runId }: { runId: number }) {
         if (stopped) return;
         if (r.items.length) setSteps((s) => [...s, ...r.items]);
         lastSeq = r.lastSeq;
-        if (!r.complete) timer = setTimeout(() => void tick(), 1500);
+        if (!r.complete) timer = setTimeout(() => void tick(), 1000);
       } catch (e) {
         if (!stopped) { setError(errorMessage(e)); timer = setTimeout(() => void tick(), 5000); }
       }
@@ -147,6 +148,8 @@ export function RunDetailPage() {
           </Alert>
         )}
         {r.nextAttemptRunId && <Alert kind="info">A retry was scheduled: <Link to={`/runs/${r.nextAttemptRunRef}`} className="font-medium underline underline-offset-2">run #{r.nextAttemptRunId}</Link>.</Alert>}
+
+        {(r.state === 'running' || r.state === 'queued') && <RunProgressPanel progress={r.progress} state={r.state} startedAt={r.startedAt} />}
 
         <Card flush title="Branches">
           {r.branches.length === 0 ? <p className="px-5 py-6 text-sm text-muted">{r.state === 'queued' || r.state === 'running' ? 'Waiting for results…' : 'No branch results.'}</p> : (

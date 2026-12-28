@@ -25,7 +25,7 @@ export const useDashboard = () => useQuery({
   queryKey: keys.dashboard,
   queryFn: () => api.get<Dashboard>('/dashboard'),
   // Poll quickly only while something is running.
-  refetchInterval: (q) => (q.state.data?.anyRunActive ? 3_000 : q.state.data && !q.state.data.worker.healthy ? 10_000 : 30_000),
+  refetchInterval: (q) => (q.state.data?.anyRunActive ? 1_500 : q.state.data && !q.state.data.worker.healthy ? 10_000 : 30_000),
 });
 
 export const useCredentials = () => useQuery({ queryKey: keys.credentials, queryFn: () => api.get<{ items: Credential[] }>('/credentials').then((r) => r.items) });
@@ -33,6 +33,8 @@ export const useCredentials = () => useQuery({ queryKey: keys.credentials, query
 export const useJobs = (includeArchived = false) => useQuery({
   queryKey: keys.jobs(includeArchived),
   queryFn: () => api.get<{ items: JobSummary[] }>(`/jobs?includeArchived=${includeArchived}`).then((r) => r.items),
+  // Follow a running backup's progress in the list; otherwise no polling.
+  refetchInterval: (q) => (q.state.data?.some((j) => j.lastRun?.state === 'running') ? 1_500 : q.state.data?.some((j) => j.lastRun?.state === 'queued') ? 3_000 : false),
 });
 
 export const useJob = (id: number | string) => useQuery({
@@ -42,7 +44,8 @@ export const useJob = (id: number | string) => useQuery({
   // Watched folders can start a backup at any moment (the worker checks them every minute): refresh more often.
   refetchInterval: (q) => {
     const d = q.state.data;
-    if (d?.lastRun && (d.lastRun.state === 'queued' || d.lastRun.state === 'running')) return 2_000;
+    if (d?.lastRun?.state === 'running') return 1_000;
+    if (d?.lastRun?.state === 'queued') return 2_000;
     return d?.localSource?.watchChanges && d.enabled ? 5_000 : 30_000;
   },
 });
@@ -65,13 +68,14 @@ export const useRuns = (filter: RunFilter, poll = false, enabled = true) => useQ
     p.set('limit', String(filter.limit ?? 20));
     return api.get<{ items: RunSummary[]; nextBefore: number | null }>(`/runs?${p}`);
   },
-  refetchInterval: (q) => (poll || q.state.data?.items.some((r) => r.state === 'queued' || r.state === 'running') ? 3_000 : 30_000),
+  refetchInterval: (q) => (q.state.data?.items.some((r) => r.state === 'running') ? 1_500 : poll || q.state.data?.items.some((r) => r.state === 'queued') ? 3_000 : 30_000),
 });
 
 export const useRun = (id: number | string) => useQuery({
   queryKey: keys.run(id),
   queryFn: () => api.get<RunDetail>(`/runs/${id}`),
-  refetchInterval: (q) => (q.state.data && (q.state.data.state === 'queued' || q.state.data.state === 'running') ? 2_000 : false),
+  // About once a second while running: the live progress panel follows the worker closely.
+  refetchInterval: (q) => (q.state.data?.state === 'running' ? 1_000 : q.state.data?.state === 'queued' ? 2_000 : false),
 });
 
 export const useSettings = () => useQuery({ queryKey: keys.settings, queryFn: () => api.get<Settings>('/settings') });

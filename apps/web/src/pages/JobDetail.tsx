@@ -10,6 +10,7 @@ import { emptyLocalSource, localBranches } from '../components/local-pickers';
 import { REPO_KIND, useRunNow } from '../components/JobTable';
 import { Menu } from '../components/menu';
 import { BranchPicker, CredentialSelect, ScheduleEditor, type MappingRow } from '../components/pickers';
+import { RunProgressBar } from '../components/run-progress';
 import { RunTable } from '../components/RunTable';
 import { repoStatus, RepoStatusBadge } from '../components/status';
 import { useToast } from '../components/toast';
@@ -248,6 +249,16 @@ export function JobDetailPage() {
             A branch could not be fast-forwarded (force-push, deleted branch, or the destination was changed). GitVault left the backup untouched.
             The latest run explains what happened and what to do.
           </Alert>
+        )}
+
+        {j.lastRun && (j.lastRun.state === 'running' || j.lastRun.state === 'queued') && (
+          <Link to={`/runs/${j.lastRun.ref}`} className="glass animate-rise-in block rounded-card px-5 py-4 transition-shadow hover:shadow-md" aria-label="Open the running backup">
+            <div className="mb-2 flex items-center justify-between gap-3">
+              <span className="text-sm font-semibold text-fg">{j.lastRun.state === 'running' ? 'Backing up now' : 'Backup queued'}</span>
+              <span className="inline-flex items-center gap-1 text-[13px] font-medium text-accent-text">Live details<Icon name="arrowRight" className="h-3.5 w-3.5" /></span>
+            </div>
+            <RunProgressBar progress={j.lastRun.progress} state={j.lastRun.state} startedAt={j.lastRun.startedAt} />
+          </Link>
         )}
 
         <JobStats job={j} />

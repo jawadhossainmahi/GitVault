@@ -5,6 +5,7 @@ import { BarChart, bucketByDay, OUTCOME_SERIES, ShareBar } from '../components/c
 import { DashboardGrid, type DashboardLayout } from '../components/dashboard-grid';
 import { Icon } from '../components/icons';
 import { JobTable } from '../components/JobTable';
+import { RunProgressBar } from '../components/run-progress';
 import { PROBLEM_STATUSES, REPO_STATUS, repoStatus, RepoStatusBadge, RunStateIcon } from '../components/status';
 import { Alert, Card, Empty, ErrorState, LinkButton, Metric, PageHeader, SkeletonRows } from '../components/ui';
 import { cn } from '../lib/cn';
@@ -34,9 +35,11 @@ function RecentActivity({ runs }: { runs: RunSummary[] }) {
             <RunStateIcon state={r.state} />
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold text-fg">{r.jobName}</p>
-              <p className={cn('truncate text-xs', r.error ? 'text-danger-text' : 'text-muted')}>
-                <span className="text-muted">{TRIGGER_TEXT[r.trigger]} · </span>{runSummaryText(r)}
-              </p>
+              {r.state === 'running' || r.state === 'queued'
+                ? <RunProgressBar progress={r.progress} state={r.state} startedAt={r.startedAt} className="mt-1" />
+                : <p className={cn('truncate text-xs', r.error ? 'text-danger-text' : 'text-muted')}>
+                    <span className="text-muted">{TRIGGER_TEXT[r.trigger]} · </span>{runSummaryText(r)}
+                  </p>}
             </div>
             <span className="shrink-0 text-right text-xs text-muted" title={dateTime(r.startedAt ?? r.queuedAt)}>{relativeTime(r.startedAt ?? r.queuedAt)}</span>
           </Link>

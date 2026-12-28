@@ -7,6 +7,7 @@ import { dateTime, describeSchedule, relativeTime, WARNING_TEXT } from '../lib/f
 import { DeleteJobModal } from './DeleteJobModal';
 import { Icon, type IconName } from './icons';
 import { Menu } from './menu';
+import { RunProgressBar } from './run-progress';
 import { repoStatus, RepoStatusBadge } from './status';
 import { useToast } from './toast';
 import { Badge, Button, DataTable, PathText, Td } from './ui';
@@ -150,6 +151,7 @@ export function JobTable({ jobs, compact }: { jobs: JobSummary[]; compact?: bool
               </Td>
               <Td>
                 {j.lastRun ? <Link to={`/runs/${j.lastRun.ref}`} className="inline-flex max-w-full rounded-md" title="Open the latest run"><RepoStatusBadge status={repoStatus(j)} /></Link> : <RepoStatusBadge status={repoStatus(j)} />}
+                {j.lastRun?.state === 'running' && <RunProgressBar progress={j.lastRun.progress} state="running" startedAt={j.lastRun.startedAt} className="mt-1.5" />}
               </Td>
               <Td><RowActions j={j} runNow={runNow} onDelete={() => setDeleting(j)} /></Td>
             </tr>
@@ -172,6 +174,7 @@ export function JobTable({ jobs, compact }: { jobs: JobSummary[]; compact?: bool
               {j.lastSuccessAt ? `Backed up ${relativeTime(j.lastSuccessAt)}` : 'Never backed up'}
               {j.archived ? ' · Archived' : !j.enabled ? ' · Paused' : j.nextRunAt ? ` · Next ${relativeTime(j.nextRunAt)}` : ''}
             </p>
+            {j.lastRun?.state === 'running' && <RunProgressBar progress={j.lastRun.progress} state="running" startedAt={j.lastRun.startedAt} className="mt-2" />}
             <div className="mt-2.5 space-y-1 rounded-lg bg-sunken px-3 py-2.5">
               <PathText value={j.source.fullName} strong copy={false} />
               <div className="flex min-w-0 items-center gap-1.5">

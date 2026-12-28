@@ -1,6 +1,7 @@
 import { Link } from 'react-router';
 import type { RunSummary } from '@gitvault/contracts';
 import { dateTime, duration, relativeTime, TRIGGER_TEXT } from '../lib/format';
+import { RunProgressBar } from './run-progress';
 import { RunStateBadge } from './status';
 import { DataTable, Td } from './ui';
 
@@ -41,7 +42,9 @@ export function RunTable({ runs, showJob = true }: { runs: RunSummary[]; showJob
                 <Td><RunStateBadge state={r.state} /></Td>
                 <Td><span className="block truncate text-fg" title={dateTime(r.startedAt ?? r.queuedAt)}>{relativeTime(r.startedAt ?? r.queuedAt)}</span></Td>
                 <Td className="tabular-nums text-muted">{duration(r.durationMs)}</Td>
-                <Td><span className={res.error ? 'block truncate text-danger-text' : 'block truncate text-muted'} title={res.text}>{res.text}</span></Td>
+                <Td>{r.state === 'running' || r.state === 'queued'
+                  ? <RunProgressBar progress={r.progress} state={r.state} startedAt={r.startedAt} />
+                  : <span className={res.error ? 'block truncate text-danger-text' : 'block truncate text-muted'} title={res.text}>{res.text}</span>}</Td>
               </tr>
             );
           })}
@@ -59,6 +62,7 @@ export function RunTable({ runs, showJob = true }: { runs: RunSummary[]; showJob
                 <RunStateBadge state={r.state} />
               </div>
               <p className="text-[13px] text-muted">{TRIGGER_TEXT[r.trigger]} · {relativeTime(r.startedAt ?? r.queuedAt)} · {duration(r.durationMs)}</p>
+              {(r.state === 'running' || r.state === 'queued') && <RunProgressBar progress={r.progress} state={r.state} startedAt={r.startedAt} />}
               {res.text !== '—' && <p className={res.error ? 'line-clamp-2 text-[13px] text-danger-text' : 'text-[13px] text-muted'}>{res.text}</p>}
             </li>
           );

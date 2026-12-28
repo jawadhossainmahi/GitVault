@@ -326,6 +326,11 @@ html.dragging-panel, html.dragging-panel * { cursor: grabbing !important; user-s
 /* A lifted panel may hang past the window edge: no sideways scrollbar while it does. */
 html.dragging-panel { overflow-x: clip; }
 
+/* Progress bar with nothing to measure yet (queued, starting): a calm sweep. */
+@keyframes progress-sweep { 0% { transform: translateX(-110%); } 100% { transform: translateX(330%); } }
+.progress-sweep { animation: progress-sweep 1.6s cubic-bezier(0.45, 0, 0.55, 1) infinite; }
+@media (prefers-reduced-motion: reduce) { .progress-sweep { animation: none; transform: none; width: 100%; opacity: 0.35; } }
+
 @keyframes shimmer { 0% { background-position: -200% 0; } 100% { background-position: 200% 0; } }
 
 .animate-modal-in { animation: modal-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1); }
