@@ -283,6 +283,38 @@ async function main() {
   await c.waitText('New commits', 15_000);
   log('new commit in the folder backed up automatically by the watcher (trigger "New commits")');
 
+  // ---- 9b. live progress. Real test backups take ~100 ms, too fast to watch, so a running backup
+  // with progress is placed in the database (as the worker writes it) and the screens must follow it.
+  {
+    const { default: mysql } = await import('mysql2/promise');
+    const db = await mysql.createConnection({ host: dbEnv.DB_HOST, port: Number(dbEnv.DB_PORT), user: dbEnv.DB_USERNAME, password: dbEnv.DB_PASSWORD, database: dbEnv.DB_DATABASE, timezone: 'Z' });
+    try {
+      const [[job]] = await db.query("SELECT id, source_repository_id AS src FROM jobs WHERE name = 'acme/api backup'");
+      const progress = (p) => JSON.stringify({ branch: null, branchIndex: null, branchTotal: null, transfer: null, ...p });
+      const started = new Date(Date.now() - 75_000);
+      const [ins] = await db.query(
+        "INSERT INTO runs (job_id, source_repository_id, attempt, `trigger`, state, not_before, queued_at, started_at, progress_json) VALUES (?, ?, 1, 'manual', 'running', ?, ?, ?, ?)",
+        [job.id, job.src, started, started, started, progress({ phase: 'pushing', branch: 'main', branchIndex: 1, branchTotal: 2,
+          transfer: { label: 'Uploading', percent: 62, done: 1240, total: 2000, bytes: '18.4 MiB', rate: '2.10 MiB/s' } })]);
+      await c.click('Repositories');
+      await c.click('acme/api backup');
+      await c.waitText('Backing up now');
+      await c.waitText('Backing up main (1 of 2)');
+      await shot('job-live');
+      await c.evaluate(`document.querySelector('[aria-label="Open the running backup"]').click()`);
+      await c.waitText('1,240 of 2,000 objects');
+      await c.waitText('Uploading 62%');
+      if (!(await c.evaluate(`!!document.querySelector('[role=progressbar][aria-valuenow]')`))) throw new Error('live progress bar has no value');
+      await shot('run-live');
+      await db.query('UPDATE runs SET progress_json = ? WHERE id = ?', [progress({ phase: 'verifying' }), ins.insertId]);
+      await c.waitText('Verifying the backup', 5_000); // the page follows the worker within a few seconds
+      await db.query('DELETE FROM runs WHERE id = ?', [ins.insertId]);
+    } finally {
+      await db.end();
+    }
+    log('live progress: stages, bar, git transfer numbers; the page follows updates by itself');
+  }
+
   // ---- 10b. search jobs and runs, then delete a job (its backup repository must stay intact)
   await c.click('Repositories');
   await c.waitText('acme/api backup');

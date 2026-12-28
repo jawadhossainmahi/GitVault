@@ -470,7 +470,10 @@ export const jobSummary = z.object({
   schedule,
   nextRunAt: IsoDate.nullable(),                 // null when disabled
   lastSuccessAt: IsoDate.nullable(),
-  lastRun: z.object({ id: Id, state: RunState, finishedAt: IsoDate.nullable() }).nullable(),
+  lastRun: z.object({
+    id: Id, state: RunState, startedAt: IsoDate.nullable(), finishedAt: IsoDate.nullable(),
+    progress: RunProgress.nullable(),            // live progress while running (added 2026-12-28, §9.4b)
+  }).nullable(),
   warnings: z.array(z.enum(['LFS_DETECTED', 'SUBMODULES_DETECTED', 'CREDENTIAL_EXPIRING', 'CREDENTIAL_EXPIRED'])),
 });
 ```
@@ -583,6 +586,7 @@ export const runSummary = z.object({
   commitsAdded: z.number().int().nullable(),
   error: z.object({ code: z.string(), message: z.string() }).nullable(),
   nextAttemptRunId: Id.nullable(),               // set when this run ended in 'retrying'/'interrupted'
+  progress: RunProgress.nullable(),              // only while state = 'running' (added 2026-12-28, §9.4b)
 });
 
 export const branchResult = z.object({
@@ -627,6 +631,34 @@ Query: `jobId?`, `state?` (comma-separated, e.g. `needs_attention,failed`), `sea
 ```
 
 While a run is active, the UI polls every 2–3 s with `afterSeq=<lastSeq>`, so each poll returns only *new* lines. `complete: true` once the run reaches a final state; then polling stops. Steps older than 30 days return `{ "items": [], "complete": true, "expired": true }`.
+
+### 9.4b Live progress (added 2026-12-28)
+
+While a run is `running`, `progress` says what the worker is doing. It is display-only: nothing
+decides anything from it, and it is `null` in every other state.
+
+```ts
+export const RunProgress = z.object({
+  phase: z.enum(['preparing', 'reading', 'fetching', 'pushing', 'verifying', 'inspecting']),
+  branch: z.string().nullable(),                 // destination branch being pushed
+  branchIndex: z.number().int().nullable(),      // 1-based
+  branchTotal: z.number().int().nullable(),
+  transfer: z.object({                           // git's own --progress numbers, when it prints them
+    label: z.string(),                           // Downloading, Unpacking, Uploading, Compressing, Counting
+    percent: z.number().nullable(),
+    done: z.number().nullable(),
+    total: z.number().nullable(),
+    bytes: z.string().nullable(),                // as git prints it, e.g. "18.4 MiB"
+    rate: z.string().nullable(),
+  }).nullable(),
+});
+```
+
+The worker stores it in `runs.progress_json` (a phase, branch or transfer-label change at once, otherwise
+at most every 0.8 s) and clears it when the run finishes; a write that arrives after that is ignored.
+The web process only reads it, so the DB stays the only web↔worker channel (A3) and the UI simply polls
+faster while a run is active (run 1 s, job 1 s, lists 1.5 s). `estimateProgressPercent()` in
+`@gitvault/contracts` turns it into the "about N%" figure; git's own numbers are shown as they are.
 
 ### 9.5 `explanation` and `suggestedAction`
 
