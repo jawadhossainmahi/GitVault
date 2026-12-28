@@ -1,13 +1,14 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import type { BranchResult, StepsResponse } from '@gitvault/contracts';
+import type { BranchResult, RunDetail, StepsResponse } from '@gitvault/contracts';
 import { Icon } from '../components/icons';
 import { RunStateBadge } from '../components/status';
 import { useToast } from '../components/toast';
-import { Alert, Badge, Button, Card, ErrorState, Metric, PageHeader, SkeletonRows, Table, Td, cn, type Tone } from '../components/ui';
+import { useRunNow } from '../components/JobTable';
+import { Alert, Badge, Button, Card, ErrorState, LinkButton, PageHeader, SkeletonRows, Table, Td, cn, type Tone } from '../components/ui';
 import { api, errorMessage } from '../lib/api';
-import { dateTime, duration, shortSha, TRIGGER_TEXT, WARNING_TEXT } from '../lib/format';
+import { date, dateTime, duration, shortSha, time, TRIGGER_TEXT, WARNING_TEXT } from '../lib/format';
 import { useRun } from '../lib/queries';
 
 const ACTION: Record<BranchResult['action'], { label: string; tone: Tone; icon: 'plus' | 'arrowRight' | 'check' | 'alert' | 'xCircle' }> = {
@@ -19,6 +20,37 @@ const ACTION: Record<BranchResult['action'], { label: string; tone: Tone; icon: 
 };
 
 type Step = StepsResponse['items'][number];
+
+/**
+ * Where the backup branch stands after the run, in words that fit the result: a refused branch
+ * shows the source and the kept backup side by side, not a misleading "before → after".
+ */
+function BackupCommit({ b }: { b: BranchResult }) {
+  const sha = (v: string | null) => <span className="font-mono text-[12px]">{shortSha(v)}</span>;
+  switch (b.action) {
+    case 'create': return <span className="text-muted">new at <span className="text-fg">{sha(b.newDstTip ?? b.srcTip)}</span></span>;
+    case 'fast-forward': return <span className="text-muted">{sha(b.oldDstTip)} → <span className="text-fg">{sha(b.newDstTip ?? b.srcTip)}</span></span>;
+    case 'noop': return <span className="text-muted">at <span className="text-fg">{sha(b.newDstTip ?? b.oldDstTip ?? b.srcTip)}</span></span>;
+    default: return (
+      <span className="inline-flex flex-col gap-0.5 text-muted">
+        <span>backup kept at <span className="text-fg">{sha(b.oldDstTip)}</span></span>
+        {b.srcTip && b.srcTip !== b.oldDstTip && <span>source now at {sha(b.srcTip)}</span>}
+      </span>
+    );
+  }
+}
+
+/** One readable line instead of four timestamps: "Dec 28, 2026 · started 8:26:52 PM · took 90 ms". */
+function timing(r: RunDetail): string {
+  if (r.state === 'queued') return `Queued ${time(r.queuedAt)} · waiting for the worker`;
+  if (!r.startedAt) return `Queued ${dateTime(r.queuedAt)}`;
+  const waited = new Date(r.startedAt).getTime() - new Date(r.queuedAt).getTime();
+  const parts = [date(r.startedAt), `started ${time(r.startedAt, true)}`];
+  if (r.durationMs != null && r.finishedAt) parts.push(`took ${duration(r.durationMs)}`);
+  else if (r.state === 'running') parts.push('running');
+  if (waited >= 5_000) parts.push(`waited ${duration(waited)} in the queue`);
+  return parts.join(' · ');
+}
 
 /** Live log: fetches only new steps (afterSeq) every 1.5 s until the run is complete. */
 function StepLog({ runId }: { runId: number }) {
@@ -52,7 +84,7 @@ function StepLog({ runId }: { runId: number }) {
       {steps.length === 0 && <p className="text-[#8d968f]">No log entries yet.</p>}
       {steps.map((s) => (
         <div key={s.seq} className="flex gap-4 max-sm:gap-2.5">
-          <span className="shrink-0 select-none tabular-nums text-[#7f8981]">{new Date(s.at).toLocaleTimeString()}</span>
+          <span className="shrink-0 select-none tabular-nums text-[#7f8981]">{time(s.at, true)}</span>
           <span className={cn('min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]', s.level === 'error' && 'text-[#f0a3a3]', s.level === 'warn' && 'text-[#e8c07d]')}>{s.message}</span>
         </div>
       ))}
@@ -70,6 +102,7 @@ export function RunDetailPage() {
   useEffect(() => { if (dataRef && dataRef !== ref) navigate(`/runs/${dataRef}`, { replace: true }); }, [dataRef, ref, navigate]);
   const qc = useQueryClient();
   const toast = useToast();
+  const runNow = useRunNow();
   const cancel = useMutation({
     mutationFn: () => api.post(`/runs/${id}/cancel`),
     onSuccess: () => { void qc.invalidateQueries(); toast.success('Queued run cancelled.'); },
@@ -94,23 +127,26 @@ export function RunDetailPage() {
         title={<><span>Run <span className="font-mono">#{r.id}</span></span><RunStateBadge state={r.state} /></>}
         meta={<>
           <Link to={`/jobs/${r.jobRef}`} className="tap inline-flex items-center gap-1.5 text-sm font-medium text-accent-text hover:underline"><Icon name="repo" className="h-3.5 w-3.5" />{r.jobName}</Link>
-          <span className="text-[13px] text-muted">· {TRIGGER_TEXT[r.trigger]} · attempt {r.attempt}</span>
+          <span className="text-[13px] text-muted">· {TRIGGER_TEXT[r.trigger]}{r.attempt > 1 ? ` · attempt ${r.attempt}` : ''}</span>
+          <span className="text-[13px] text-muted" title={`Queued ${dateTime(r.queuedAt)}\nStarted ${dateTime(r.startedAt)}\nFinished ${dateTime(r.finishedAt)}`}>· {timing(r)}</span>
         </>}
         actions={r.state === 'queued' && <Button variant="secondary" loading={cancel.isPending} onClick={() => cancel.mutate()}><Icon name="close" className="h-4 w-4" />Cancel run</Button>}
       />
       <div className="space-y-5">
         {r.error && <Alert kind="error" title={r.error.code}>{r.error.message}</Alert>}
-        {r.suggestedAction && <Alert kind="info" title="What to do">{r.suggestedAction}</Alert>}
+        {r.suggestedAction && (
+          <Alert kind={r.state === 'needs_attention' || r.state === 'failed' ? 'warn' : 'info'} title="What to do">
+            <p>{r.suggestedAction}</p>
+            {(r.state === 'needs_attention' || r.state === 'failed') && (
+              <div className="mt-3 flex flex-wrap gap-2">
+                <LinkButton size="sm" variant="secondary" to={`/jobs/${r.jobRef}?edit=1`}><Icon name="edit" className="h-3.5 w-3.5" />Change branch mapping</LinkButton>
+                <Button size="sm" variant="secondary" loading={runNow.isPending} onClick={() => runNow.mutate(r.jobId)}><Icon name="play" className="h-3.5 w-3.5" />Run again</Button>
+                <LinkButton size="sm" variant="ghost" to={`/jobs/${r.jobRef}`}>Open repository<Icon name="arrowRight" className="h-3.5 w-3.5" /></LinkButton>
+              </div>
+            )}
+          </Alert>
+        )}
         {r.nextAttemptRunId && <Alert kind="info">A retry was scheduled: <Link to={`/runs/${r.nextAttemptRunRef}`} className="font-medium underline underline-offset-2">run #{r.nextAttemptRunId}</Link>.</Alert>}
-
-        <Card flush className="overflow-hidden">
-          <div className="hairline-grid grid grid-cols-2 lg:grid-cols-4">
-            <Metric label="Queued" value={<span className="text-sm font-medium">{dateTime(r.queuedAt)}</span>} />
-            <Metric label="Started" value={<span className="text-sm font-medium">{dateTime(r.startedAt)}</span>} />
-            <Metric label="Finished" value={<span className="text-sm font-medium">{dateTime(r.finishedAt)}</span>} />
-            <Metric label="Duration" value={<span className="text-sm font-medium">{duration(r.durationMs)}</span>} />
-          </div>
-        </Card>
 
         <Card flush title="Branches">
           {r.branches.length === 0 ? <p className="px-5 py-6 text-sm text-muted">{r.state === 'queued' || r.state === 'running' ? 'Waiting for results…' : 'No branch results.'}</p> : (
@@ -125,7 +161,7 @@ export function RunDetailPage() {
                   {b.destinationBranch !== b.sourceBranch && <p className="flex items-center gap-1.5 text-muted"><Icon name="arrowRight" className="h-3 w-3 shrink-0 text-subtle" /><span className="min-w-0 break-all font-mono text-[12.5px]">{b.destinationBranch}</span></p>}
                   <p className="text-[13px] text-muted">
                     {b.commitsAdded != null && <>{b.commitsAdded} new commit{b.commitsAdded === 1 ? '' : 's'} · </>}
-                    <span className="font-mono text-[12px]">{shortSha(b.oldDstTip)} → <span className="text-fg">{shortSha(b.newDstTip ?? b.srcTip)}</span></span>
+                    <BackupCommit b={b} />
                     {' · '}{b.verified ? <span className="text-success">Verified</span> : 'Not verified'}
                   </p>
                   {b.explanation && <p className="text-[13px] leading-relaxed text-muted">{b.explanation}</p>}
@@ -134,7 +170,7 @@ export function RunDetailPage() {
                 </li>
               ))}
             </ul>
-            <Table className="hidden md:block" head={['Branch', 'Result', 'New commits', 'Before → after', 'Verified']}>
+            <Table className="hidden md:block" head={['Branch', 'Result', 'New commits', 'Backup commit', 'Verified']}>
               {r.branches.map((b) => (
                 <tr key={b.sourceBranch} className="align-top">
                   <Td className="max-w-xl">
@@ -147,7 +183,7 @@ export function RunDetailPage() {
                   </Td>
                   <Td><Badge tone={ACTION[b.action].tone} icon={ACTION[b.action].icon}>{ACTION[b.action].label}</Badge></Td>
                   <Td className="tabular-nums">{b.commitsAdded ?? '—'}</Td>
-                  <Td className="whitespace-nowrap font-mono text-[12px] text-muted">{shortSha(b.oldDstTip)} → <span className="text-fg">{shortSha(b.newDstTip ?? b.srcTip)}</span></Td>
+                  <Td className="whitespace-nowrap text-[13px]"><BackupCommit b={b} /></Td>
                   <Td>{b.verified ? <Badge tone="success" icon="checkCircle">Verified</Badge> : <Badge icon="minusCircle">No</Badge>}</Td>
                 </tr>
               ))}
