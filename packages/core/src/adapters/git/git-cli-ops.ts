@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { chmod, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Sha } from '../../domain/types';
+import { parseGitProgress, withoutProgressLines, type GitTransfer } from '../../domain/run-progress';
 import { isSha } from '../../domain/types';
 import { classifyGitFailure } from '../../errors/classify-git';
 import { GitVaultError } from '../../errors/gitvault-error';
@@ -20,6 +21,13 @@ export interface GitCliOptions {
   logger: Logger;
   timeouts?: Partial<{ remoteMs: number; transferMs: number; localMs: number }>;
   maxOutputBytes?: number;
+}
+
+interface RunExtra {
+  auth?: GitAuth | null | undefined;
+  maxOutputBytes?: number;
+  /** Turns on parsing of git's --progress output (stderr). */
+  onProgress?: ((t: GitTransfer) => void) | undefined;
 }
 
 interface RunResult {
@@ -117,12 +125,12 @@ export class GitCliOps implements GitOps {
     return { path: repoPath, bare, currentBranch: head.exitCode === 0 ? head.stdout.trim() : null, remotes, localBranches, remoteBranches };
   }
 
-  async fetch(mirror: string, url: string, auth: GitAuth | null, refspecs: string[]): Promise<void> {
+  async fetch(mirror: string, url: string, auth: GitAuth | null, refspecs: string[], onProgress?: (t: GitTransfer) => void): Promise<void> {
     if (refspecs.length === 0) return;
     for (const spec of refspecs) assertSafeFetchRefspec(spec);
     await this.ok(
-      ['-C', mirror, 'fetch', '--no-tags', '--no-write-fetch-head', '--no-auto-gc', '--quiet', '--', url, ...refspecs],
-      'fetch', this.timeouts.transferMs, { auth },
+      ['-C', mirror, 'fetch', '--no-tags', '--no-write-fetch-head', '--no-auto-gc', onProgress ? '--progress' : '--quiet', '--', url, ...refspecs],
+      'fetch', this.timeouts.transferMs, { auth, onProgress },
     );
   }
 
@@ -154,12 +162,12 @@ export class GitCliOps implements GitOps {
     return r.stdout.split('\n').map((s) => s.trim()).filter(isSha);
   }
 
-  async push(mirror: string, url: string, auth: GitAuth | null, updates: { sha: Sha; dstRef: string }[]): Promise<PushRefResult[]> {
+  async push(mirror: string, url: string, auth: GitAuth | null, updates: { sha: Sha; dstRef: string }[], onProgress?: (t: GitTransfer) => void): Promise<PushRefResult[]> {
     if (updates.length === 0) return [];
     const refspecs = updates.map((u) => buildPushRefspec(u.sha, u.dstRef));
-    const args = ['-C', mirror, 'push', '--porcelain', '--no-verify', '--', url, ...refspecs];
+    const args = ['-C', mirror, 'push', '--porcelain', '--no-verify', ...(onProgress ? ['--progress'] : []), '--', url, ...refspecs];
     assertNoForce(args);
-    const r = await this.run(args, this.timeouts.transferMs, { auth });
+    const r = await this.run(args, this.timeouts.transferMs, { auth, onProgress });
     const parsed = parsePushPorcelain(r.stdout);
 
     const results: PushRefResult[] = updates.map((u) => {
@@ -222,7 +230,7 @@ export class GitCliOps implements GitOps {
     return [to, `^${from}`];
   }
 
-  private async ok(args: string[], operation: string, timeoutMs: number, extra: { auth?: GitAuth | null; maxOutputBytes?: number } = {}): Promise<RunResult> {
+  private async ok(args: string[], operation: string, timeoutMs: number, extra: RunExtra = {}): Promise<RunResult> {
     const r = await this.run(args, timeoutMs, extra);
     if (r.exitCode !== 0) throw this.fail(r, operation);
     return r;
@@ -278,7 +286,7 @@ export class GitCliOps implements GitOps {
     return env;
   }
 
-  private run(args: string[], timeoutMs: number, extra: { auth?: GitAuth | null; maxOutputBytes?: number } = {}): Promise<RunResult> {
+  private run(args: string[], timeoutMs: number, extra: RunExtra = {}): Promise<RunResult> {
     const base = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'protocol.version=2'];
     // Token mode empties the credential-helper list so only GitVault's askpass is used.
     const fullArgs = [...(isSystemAuth(extra.auth) ? [] : ['-c', 'credential.helper=']), ...base, ...args];
@@ -323,6 +331,19 @@ export class GitCliOps implements GitOps {
       };
       child.stdout.on('data', collect(out));
       child.stderr.on('data', collect(errChunks));
+      // git redraws progress with \r: report each complete line as it arrives.
+      let partial = '';
+      const onProgress = extra.onProgress;
+      if (onProgress) {
+        child.stderr.on('data', (chunk: Buffer) => {
+          const lines = (partial + chunk.toString('utf8')).split(/\r|\n/);
+          partial = lines.pop() ?? '';
+          for (const line of lines) {
+            const t = parseGitProgress(line);
+            if (t) { try { onProgress(t); } catch { /* display only */ } }
+          }
+        });
+      }
 
       child.on('error', (e) => {
         clearTimeout(timer);
@@ -336,7 +357,8 @@ export class GitCliOps implements GitOps {
         }
         resolve({
           stdout: Buffer.concat(out).toString('utf8'),
-          stderr: Buffer.concat(errChunks).toString('utf8'),
+          // Progress lines are noise for error messages and classification.
+          stderr: onProgress ? withoutProgressLines(Buffer.concat(errChunks).toString('utf8')) : Buffer.concat(errChunks).toString('utf8'),
           exitCode: code,
           timedOut,
         });

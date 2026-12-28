@@ -221,6 +221,8 @@ export const runs = mysqlTable('runs', {
   branchesTotal: int('branches_total'),
   branchesChanged: int('branches_changed'),
   commitsAdded: int('commits_added'),
+  /** Live progress while running (RunProgress as JSON, throttled by the worker); NULL otherwise. Display only. */
+  progressJson: text('progress_json'),
   /** job_id while queued/running, else NULL: the unique index allows one active run per job. */
   activeJobId: int('active_job_id').generatedAlwaysAs(sql`(IF(state IN ('queued', 'running'), job_id, NULL))`, { mode: 'virtual' }),
   /** source_repository_id while running, else NULL: one running backup per source mirror. */
@@ -235,6 +237,7 @@ export const runs = mysqlTable('runs', {
   check('runs_state', inList(t.state, RUN_STATES)),
   check('runs_trigger', inList(t.trigger, RUN_TRIGGERS)),
   check('runs_attempt_range', sql`${t.attempt} BETWEEN 1 AND 10`),
+  check('runs_progress_json', sql`${t.progressJson} IS NULL OR JSON_VALID(${t.progressJson})`),
   check('runs_queued_shape',
     sql`${t.state} <> 'queued' OR (${t.startedAt} IS NULL AND ${t.finishedAt} IS NULL)`),
   check('runs_running_shape',

@@ -5,6 +5,7 @@ import { GitVaultError } from '../../src/errors/gitvault-error';
 import { silentLogger } from '../../src/logging/logger';
 import type { GitAuth, GitOps, PushRefResult } from '../../src/ports';
 import { SyncEngine, type SyncTask } from '../../src/services/sync-engine';
+import type { GitTransfer, RunProgress } from '../../src/domain/run-progress';
 import { git as sbGit, GitSandbox, remoteHead, remoteLog, type WorkRepo } from '../helpers/git-fixtures';
 
 /**
@@ -268,3 +269,45 @@ describe('SyncEngine: SRS §6 rules against real git', () => {
 function require_git(w: WorkRepo, ...args: string[]): string {
   return sbGit(w.dir, ...args);
 }
+
+describe('live progress', () => {
+  it('reports each phase in order, with the branch being backed up', async () => {
+    const f = fixture();
+    f.srcWork.commit('a');
+    f.srcWork.push('main');
+    f.srcWork.checkout('dev', true);
+    f.srcWork.commit('b');
+    f.srcWork.push('dev');
+    const seen: RunProgress[] = [];
+    const out = await engine().execute(f.task([['main', 'main'], ['dev', 'dev']]), () => {}, (p) => seen.push(p));
+    expect(out.state).toBe('succeeded');
+    const phases = seen.map((p) => p.phase).filter((ph, i, a) => ph !== a[i - 1]);
+    expect(phases).toEqual(['preparing', 'reading', 'fetching', 'pushing', 'verifying', 'inspecting']);
+    expect(seen.filter((p) => p.phase === 'pushing' && !p.transfer).map((p) => `${p.branchIndex}/${p.branchTotal} ${p.branch}`))
+      .toEqual(['1/2 main', '2/2 dev']);
+  });
+
+  it('a progress sink that throws never breaks a backup', async () => {
+    const f = fixture();
+    f.srcWork.commit();
+    f.srcWork.push('main');
+    const out = await engine().execute(f.task([['main', 'main']]), () => {}, () => { throw new Error('display broke'); });
+    expect(out.state).toBe('succeeded');
+  });
+
+  it('git reports transfer progress over a real transport, and errors are still classified', async () => {
+    const f = fixture();
+    for (let i = 0; i < 20; i++) f.srcWork.commit(`c${i}`);
+    f.srcWork.push('main');
+    const mirror = sb.path('mirrors/progress.git');
+    await git.ensureMirror(mirror);
+    const events: GitTransfer[] = [];
+    await git.fetch(mirror, `file://${f.src}`, null, ['+refs/heads/main:refs/vault/src/main'], (t) => events.push(t));
+    expect(events.length).toBeGreaterThan(0);
+    expect(events.some((t) => t.percent !== null)).toBe(true);
+    // A failing fetch with progress on still raises a classified error, not a progress line.
+    const err = await git.fetch(mirror, `file://${sb.path('missing.git')}`, null, ['+refs/heads/main:refs/vault/src/main'], () => {}).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(GitVaultError);
+    expect((err as GitVaultError).message).not.toMatch(/Counting objects|Receiving objects/);
+  });
+});

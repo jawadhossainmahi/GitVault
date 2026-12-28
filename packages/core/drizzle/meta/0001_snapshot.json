@@ -1,0 +1,1773 @@
+{
+  "version": "5",
+  "dialect": "mysql",
+  "id": "dbba58b7-e246-4f18-9e31-59b2c871952a",
+  "prevId": "87a6e167-36ca-4c93-be40-80516687b176",
+  "tables": {
+    "audit_log": {
+      "name": "audit_log",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "int",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "at": {
+          "name": "at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "action": {
+          "name": "action",
+          "type": "varchar(64)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "target_type": {
+          "name": "target_type",
+          "type": "varchar(32)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "target_id": {
+          "name": "target_id",
+          "type": "int",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "ip": {
+          "name": "ip",
+          "type": "varchar(64)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "details_json": {
+          "name": "details_json",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "audit_log_at_idx": {
+          "name": "audit_log_at_idx",
+          "columns": [
+            "at"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "audit_log_id": {
+          "name": "audit_log_id",
+          "columns": [
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraint": {
+        "audit_log_details_json": {
+          "name": "audit_log_details_json",
+          "value": "`audit_log`.`details_json` IS NULL OR JSON_VALID(`audit_log`.`details_json`)"
+        }
+      }
+    },
+    "branch_mappings": {
+      "name": "branch_mappings",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "int",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "job_id": {
+          "name": "job_id",
+          "type": "int",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "source_branch": {
+          "name": "source_branch",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "destination_branch": {
+          "name": "destination_branch",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "position": {
+          "name": "position",
+          "type": "int",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "branch_mappings_job_source_uq": {
+          "name": "branch_mappings_job_source_uq",
+          "columns": [
+            "job_id",
+            "source_branch"
+          ],
+          "isUnique": true
+        },
+        "branch_mappings_job_destination_uq": {
+          "name": "branch_mappings_job_destination_uq",
+          "columns": [
+            "job_id",
+            "destination_branch"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "branch_mappings_job_id_jobs_id_fk": {
+          "name": "branch_mappings_job_id_jobs_id_fk",
+          "tableFrom": "branch_mappings",
+          "tableTo": "jobs",
+          "columnsFrom": [
+            "job_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "branch_mappings_id": {
+          "name": "branch_mappings_id",
+          "columns": [
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraint": {
+        "branch_mappings_src_safe": {
+          "name": "branch_mappings_src_safe",
+          "value": "CHAR_LENGTH(`branch_mappings`.`source_branch`) BETWEEN 1 AND 255 AND `branch_mappings`.`source_branch` NOT LIKE '-%'"
+        },
+        "branch_mappings_dst_safe": {
+          "name": "branch_mappings_dst_safe",
+          "value": "CHAR_LENGTH(`branch_mappings`.`destination_branch`) BETWEEN 1 AND 255 AND `branch_mappings`.`destination_branch` NOT LIKE '-%'"
+        }
+      }
+    },
+    "credentials": {
+      "name": "credentials",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "int",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "public_id": {
+          "name": "public_id",
+          "type": "varchar(64)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "label": {
+          "name": "label",
+          "type": "varchar(100)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "provider": {
+          "name": "provider",
+          "type": "varchar(16)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'github'"
+        },
+        "github_login": {
+          "name": "github_login",
+          "type": "varchar(100)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "github_user_id": {
+          "name": "github_user_id",
+          "type": "int",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "token_type": {
+          "name": "token_type",
+          "type": "varchar(16)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "token_ciphertext": {
+          "name": "token_ciphertext",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "key_id": {
+          "name": "key_id",
+          "type": "varchar(64)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "token_last4": {
+          "name": "token_last4",
+          "type": "char(4)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "scopes": {
+          "name": "scopes",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "last_validated_at": {
+          "name": "last_validated_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "credentials_expires_idx": {
+          "name": "credentials_expires_idx",
+          "columns": [
+            "expires_at"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "credentials_id": {
+          "name": "credentials_id",
+          "columns": [
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {
+        "credentials_public_id_unique": {
+          "name": "credentials_public_id_unique",
+          "columns": [
+            "public_id"
+          ]
+        },
+        "credentials_label_unique": {
+          "name": "credentials_label_unique",
+          "columns": [
+            "label"
+          ]
+        }
+      },
+      "checkConstraint": {
+        "credentials_provider": {
+          "name": "credentials_provider",
+          "value": "`credentials`.`provider` IN ('github')"
+        },
+        "credentials_token_type": {
+          "name": "credentials_token_type",
+          "value": "`credentials`.`token_type` IN ('fine-grained', 'classic', 'unknown')"
+        },
+        "credentials_envelope": {
+          "name": "credentials_envelope",
+          "value": "`credentials`.`token_ciphertext` LIKE 'v1.%'"
+        },
+        "credentials_last4": {
+          "name": "credentials_last4",
+          "value": "CHAR_LENGTH(`credentials`.`token_last4`) = 4"
+        },
+        "credentials_label_len": {
+          "name": "credentials_label_len",
+          "value": "CHAR_LENGTH(`credentials`.`label`) BETWEEN 1 AND 100"
+        }
+      }
+    },
+    "jobs": {
+      "name": "jobs",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "int",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "name": {
+          "name": "name",
+          "type": "varchar(100)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "source_repository_id": {
+          "name": "source_repository_id",
+          "type": "int",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "source_credential_id": {
+          "name": "source_credential_id",
+          "type": "int",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "destination_repository_id": {
+          "name": "destination_repository_id",
+          "type": "int",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "destination_credential_id": {
+          "name": "destination_credential_id",
+          "type": "int",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "source_ref_prefix": {
+          "name": "source_ref_prefix",
+          "type": "varchar(150)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'refs/heads/'"
+        },
+        "source_fetch_first": {
+          "name": "source_fetch_first",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
+        "watch_changes": {
+          "name": "watch_changes",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
+        "destination_ownership": {
+          "name": "destination_ownership",
+          "type": "varchar(16)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "allow_public_destination": {
+          "name": "allow_public_destination",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
+        "schedule_kind": {
+          "name": "schedule_kind",
+          "type": "varchar(16)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "schedule_interval_minutes": {
+          "name": "schedule_interval_minutes",
+          "type": "int",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "schedule_time": {
+          "name": "schedule_time",
+          "type": "varchar(5)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "schedule_cron": {
+          "name": "schedule_cron",
+          "type": "varchar(100)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "schedule_tz": {
+          "name": "schedule_tz",
+          "type": "varchar(64)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "schedule_anchor_at": {
+          "name": "schedule_anchor_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "next_run_at": {
+          "name": "next_run_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "authorized_by": {
+          "name": "authorized_by",
+          "type": "varchar(200)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "authorization_note": {
+          "name": "authorization_note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "enabled": {
+          "name": "enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": true
+        },
+        "archived_at": {
+          "name": "archived_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "jobs_due_idx": {
+          "name": "jobs_due_idx",
+          "columns": [
+            "enabled",
+            "next_run_at"
+          ],
+          "isUnique": false
+        },
+        "jobs_source_repo_idx": {
+          "name": "jobs_source_repo_idx",
+          "columns": [
+            "source_repository_id"
+          ],
+          "isUnique": false
+        },
+        "jobs_destination_repo_idx": {
+          "name": "jobs_destination_repo_idx",
+          "columns": [
+            "destination_repository_id"
+          ],
+          "isUnique": false
+        },
+        "jobs_source_cred_idx": {
+          "name": "jobs_source_cred_idx",
+          "columns": [
+            "source_credential_id"
+          ],
+          "isUnique": false
+        },
+        "jobs_destination_cred_idx": {
+          "name": "jobs_destination_cred_idx",
+          "columns": [
+            "destination_credential_id"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "jobs_source_repository_id_repositories_id_fk": {
+          "name": "jobs_source_repository_id_repositories_id_fk",
+          "tableFrom": "jobs",
+          "tableTo": "repositories",
+          "columnsFrom": [
+            "source_repository_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "jobs_source_credential_id_credentials_id_fk": {
+          "name": "jobs_source_credential_id_credentials_id_fk",
+          "tableFrom": "jobs",
+          "tableTo": "credentials",
+          "columnsFrom": [
+            "source_credential_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "jobs_destination_repository_id_repositories_id_fk": {
+          "name": "jobs_destination_repository_id_repositories_id_fk",
+          "tableFrom": "jobs",
+          "tableTo": "repositories",
+          "columnsFrom": [
+            "destination_repository_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "jobs_destination_credential_id_credentials_id_fk": {
+          "name": "jobs_destination_credential_id_credentials_id_fk",
+          "tableFrom": "jobs",
+          "tableTo": "credentials",
+          "columnsFrom": [
+            "destination_credential_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "jobs_id": {
+          "name": "jobs_id",
+          "columns": [
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraint": {
+        "jobs_name_len": {
+          "name": "jobs_name_len",
+          "value": "CHAR_LENGTH(`jobs`.`name`) BETWEEN 1 AND 100"
+        },
+        "jobs_source_ref_prefix": {
+          "name": "jobs_source_ref_prefix",
+          "value": "`jobs`.`source_ref_prefix` = 'refs/heads/' OR `jobs`.`source_ref_prefix` REGEXP '^refs/remotes/[A-Za-z0-9._-]+/$'"
+        },
+        "jobs_ownership": {
+          "name": "jobs_ownership",
+          "value": "`jobs`.`destination_ownership` IN ('owned', 'shared')"
+        },
+        "jobs_authorized_by": {
+          "name": "jobs_authorized_by",
+          "value": "CHAR_LENGTH(TRIM(`jobs`.`authorized_by`)) > 0"
+        },
+        "jobs_schedule_shape": {
+          "name": "jobs_schedule_shape",
+          "value": "\n    (`jobs`.`schedule_kind` = 'interval' AND `jobs`.`schedule_interval_minutes` >= 15\n       AND `jobs`.`schedule_time` IS NULL AND `jobs`.`schedule_cron` IS NULL)\n    OR (`jobs`.`schedule_kind` = 'daily' AND `jobs`.`schedule_time` REGEXP '^[0-2][0-9]:[0-5][0-9]$'\n       AND `jobs`.`schedule_tz` IS NOT NULL AND `jobs`.`schedule_interval_minutes` IS NULL AND `jobs`.`schedule_cron` IS NULL)\n    OR (`jobs`.`schedule_kind` = 'cron' AND `jobs`.`schedule_cron` IS NOT NULL\n       AND `jobs`.`schedule_tz` IS NOT NULL AND `jobs`.`schedule_interval_minutes` IS NULL AND `jobs`.`schedule_time` IS NULL)"
+        }
+      }
+    },
+    "login_attempts": {
+      "name": "login_attempts",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "int",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "ip": {
+          "name": "ip",
+          "type": "varchar(64)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "username": {
+          "name": "username",
+          "type": "varchar(64)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "success": {
+          "name": "success",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "attempted_at": {
+          "name": "attempted_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "login_attempts_ip_time_idx": {
+          "name": "login_attempts_ip_time_idx",
+          "columns": [
+            "ip",
+            "attempted_at"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "login_attempts_id": {
+          "name": "login_attempts_id",
+          "columns": [
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraint": {}
+    },
+    "mirrors": {
+      "name": "mirrors",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "int",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "repository_id": {
+          "name": "repository_id",
+          "type": "int",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "path": {
+          "name": "path",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "status": {
+          "name": "status",
+          "type": "varchar(16)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'ok'"
+        },
+        "last_fetch_at": {
+          "name": "last_fetch_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "last_fsck_at": {
+          "name": "last_fsck_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "last_used_at": {
+          "name": "last_used_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "mirrors_repository_id_repositories_id_fk": {
+          "name": "mirrors_repository_id_repositories_id_fk",
+          "tableFrom": "mirrors",
+          "tableTo": "repositories",
+          "columnsFrom": [
+            "repository_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "mirrors_id": {
+          "name": "mirrors_id",
+          "columns": [
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {
+        "mirrors_repository_id_unique": {
+          "name": "mirrors_repository_id_unique",
+          "columns": [
+            "repository_id"
+          ]
+        },
+        "mirrors_path_unique": {
+          "name": "mirrors_path_unique",
+          "columns": [
+            "path"
+          ]
+        }
+      },
+      "checkConstraint": {
+        "mirrors_status": {
+          "name": "mirrors_status",
+          "value": "`mirrors`.`status` IN ('ok', 'corrupt')"
+        }
+      }
+    },
+    "owner": {
+      "name": "owner",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "int",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "username": {
+          "name": "username",
+          "type": "varchar(64)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "password_hash": {
+          "name": "password_hash",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "password_changed_at": {
+          "name": "password_changed_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "owner_id": {
+          "name": "owner_id",
+          "columns": [
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraint": {
+        "owner_single_row": {
+          "name": "owner_single_row",
+          "value": "`owner`.`id` = 1"
+        },
+        "owner_username_len": {
+          "name": "owner_username_len",
+          "value": "CHAR_LENGTH(`owner`.`username`) BETWEEN 1 AND 64"
+        }
+      }
+    },
+    "repositories": {
+      "name": "repositories",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "int",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "provider": {
+          "name": "provider",
+          "type": "varchar(16)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'github'"
+        },
+        "github_id": {
+          "name": "github_id",
+          "type": "int",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "location": {
+          "name": "location",
+          "type": "varchar(4096)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "location_hash": {
+          "name": "location_hash",
+          "type": "char(64)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false,
+          "generated": {
+            "as": "SHA2(location, 256)",
+            "type": "stored"
+          }
+        },
+        "owner_login": {
+          "name": "owner_login",
+          "type": "varchar(100)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "name": {
+          "name": "name",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "owner_type": {
+          "name": "owner_type",
+          "type": "varchar(16)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "visibility": {
+          "name": "visibility",
+          "type": "varchar(16)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "default_branch": {
+          "name": "default_branch",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "archived": {
+          "name": "archived",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
+        "last_refreshed_at": {
+          "name": "last_refreshed_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "repositories_provider_github_id_uq": {
+          "name": "repositories_provider_github_id_uq",
+          "columns": [
+            "provider",
+            "github_id"
+          ],
+          "isUnique": true
+        },
+        "repositories_provider_location_uq": {
+          "name": "repositories_provider_location_uq",
+          "columns": [
+            "provider",
+            "location_hash"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "repositories_id": {
+          "name": "repositories_id",
+          "columns": [
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraint": {
+        "repositories_provider": {
+          "name": "repositories_provider",
+          "value": "`repositories`.`provider` IN ('github', 'local', 'git')"
+        },
+        "repositories_shape": {
+          "name": "repositories_shape",
+          "value": "\n    (`repositories`.`provider` = 'github' AND `repositories`.`github_id` IS NOT NULL AND `repositories`.`owner_type` IS NOT NULL\n       AND `repositories`.`visibility` IS NOT NULL AND `repositories`.`location` IS NULL)\n    OR (`repositories`.`provider` IN ('local', 'git') AND `repositories`.`location` IS NOT NULL AND `repositories`.`github_id` IS NULL)"
+        },
+        "repositories_owner_type": {
+          "name": "repositories_owner_type",
+          "value": "`repositories`.`owner_type` IS NULL OR `repositories`.`owner_type` IN ('User', 'Organization')"
+        },
+        "repositories_visibility": {
+          "name": "repositories_visibility",
+          "value": "`repositories`.`visibility` IS NULL OR `repositories`.`visibility` IN ('public', 'private', 'internal')"
+        }
+      }
+    },
+    "run_branch_results": {
+      "name": "run_branch_results",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "int",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "run_id": {
+          "name": "run_id",
+          "type": "int",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "source_branch": {
+          "name": "source_branch",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "destination_branch": {
+          "name": "destination_branch",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "action": {
+          "name": "action",
+          "type": "varchar(32)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "attention_reason": {
+          "name": "attention_reason",
+          "type": "varchar(32)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "src_tip": {
+          "name": "src_tip",
+          "type": "varchar(64)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "old_dst_tip": {
+          "name": "old_dst_tip",
+          "type": "varchar(64)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "new_dst_tip": {
+          "name": "new_dst_tip",
+          "type": "varchar(64)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "commits_added": {
+          "name": "commits_added",
+          "type": "int",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "verified": {
+          "name": "verified",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
+        "lfs_detected": {
+          "name": "lfs_detected",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
+        "submodules_detected": {
+          "name": "submodules_detected",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
+        "error_category": {
+          "name": "error_category",
+          "type": "varchar(32)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "error_message": {
+          "name": "error_message",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "run_branch_results_run_dst_uq": {
+          "name": "run_branch_results_run_dst_uq",
+          "columns": [
+            "run_id",
+            "destination_branch"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "run_branch_results_run_id_runs_id_fk": {
+          "name": "run_branch_results_run_id_runs_id_fk",
+          "tableFrom": "run_branch_results",
+          "tableTo": "runs",
+          "columnsFrom": [
+            "run_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "run_branch_results_id": {
+          "name": "run_branch_results_id",
+          "columns": [
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraint": {
+        "rbr_action": {
+          "name": "rbr_action",
+          "value": "`run_branch_results`.`action` IN ('create', 'noop', 'fast-forward', 'needs-attention', 'error')"
+        },
+        "rbr_attention_reason": {
+          "name": "rbr_attention_reason",
+          "value": "(`run_branch_results`.`action` = 'needs-attention') = (`run_branch_results`.`attention_reason` IS NOT NULL)"
+        },
+        "rbr_src_tip": {
+          "name": "rbr_src_tip",
+          "value": "`run_branch_results`.`src_tip` IS NULL OR CHAR_LENGTH(`run_branch_results`.`src_tip`) IN (40, 64)"
+        },
+        "rbr_old_dst_tip": {
+          "name": "rbr_old_dst_tip",
+          "value": "`run_branch_results`.`old_dst_tip` IS NULL OR CHAR_LENGTH(`run_branch_results`.`old_dst_tip`) IN (40, 64)"
+        },
+        "rbr_new_dst_tip": {
+          "name": "rbr_new_dst_tip",
+          "value": "`run_branch_results`.`new_dst_tip` IS NULL OR CHAR_LENGTH(`run_branch_results`.`new_dst_tip`) IN (40, 64)"
+        },
+        "rbr_commits_added": {
+          "name": "rbr_commits_added",
+          "value": "`run_branch_results`.`commits_added` IS NULL OR `run_branch_results`.`commits_added` >= 0"
+        }
+      }
+    },
+    "run_steps": {
+      "name": "run_steps",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "int",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "run_id": {
+          "name": "run_id",
+          "type": "int",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "seq": {
+          "name": "seq",
+          "type": "int",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "at": {
+          "name": "at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "level": {
+          "name": "level",
+          "type": "varchar(8)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "message": {
+          "name": "message",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "run_steps_run_seq_uq": {
+          "name": "run_steps_run_seq_uq",
+          "columns": [
+            "run_id",
+            "seq"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "run_steps_run_id_runs_id_fk": {
+          "name": "run_steps_run_id_runs_id_fk",
+          "tableFrom": "run_steps",
+          "tableTo": "runs",
+          "columnsFrom": [
+            "run_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "run_steps_id": {
+          "name": "run_steps_id",
+          "columns": [
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraint": {
+        "run_steps_level": {
+          "name": "run_steps_level",
+          "value": "`run_steps`.`level` IN ('info', 'warn', 'error')"
+        },
+        "run_steps_message_len": {
+          "name": "run_steps_message_len",
+          "value": "CHAR_LENGTH(`run_steps`.`message`) <= 4000"
+        }
+      }
+    },
+    "runs": {
+      "name": "runs",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "int",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "job_id": {
+          "name": "job_id",
+          "type": "int",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "source_repository_id": {
+          "name": "source_repository_id",
+          "type": "int",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "attempt": {
+          "name": "attempt",
+          "type": "int",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 1
+        },
+        "previous_run_id": {
+          "name": "previous_run_id",
+          "type": "int",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "trigger": {
+          "name": "trigger",
+          "type": "varchar(16)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "state": {
+          "name": "state",
+          "type": "varchar(32)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "not_before": {
+          "name": "not_before",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "queued_at": {
+          "name": "queued_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "finished_at": {
+          "name": "finished_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "worker_id": {
+          "name": "worker_id",
+          "type": "varchar(100)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "error_category": {
+          "name": "error_category",
+          "type": "varchar(32)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "error_message": {
+          "name": "error_message",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "branches_total": {
+          "name": "branches_total",
+          "type": "int",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "branches_changed": {
+          "name": "branches_changed",
+          "type": "int",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "commits_added": {
+          "name": "commits_added",
+          "type": "int",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "progress_json": {
+          "name": "progress_json",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "active_job_id": {
+          "name": "active_job_id",
+          "type": "int",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false,
+          "generated": {
+            "as": "(IF(state IN ('queued', 'running'), job_id, NULL))",
+            "type": "virtual"
+          }
+        },
+        "running_source_id": {
+          "name": "running_source_id",
+          "type": "int",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false,
+          "generated": {
+            "as": "(IF(state = 'running', source_repository_id, NULL))",
+            "type": "virtual"
+          }
+        }
+      },
+      "indexes": {
+        "runs_one_active_per_job_uq": {
+          "name": "runs_one_active_per_job_uq",
+          "columns": [
+            "active_job_id"
+          ],
+          "isUnique": true
+        },
+        "runs_one_running_per_source_uq": {
+          "name": "runs_one_running_per_source_uq",
+          "columns": [
+            "running_source_id"
+          ],
+          "isUnique": true
+        },
+        "runs_claimable_idx": {
+          "name": "runs_claimable_idx",
+          "columns": [
+            "state",
+            "not_before",
+            "id"
+          ],
+          "isUnique": false
+        },
+        "runs_job_history_idx": {
+          "name": "runs_job_history_idx",
+          "columns": [
+            "job_id",
+            "queued_at"
+          ],
+          "isUnique": false
+        },
+        "runs_job_success_idx": {
+          "name": "runs_job_success_idx",
+          "columns": [
+            "job_id",
+            "state",
+            "finished_at"
+          ],
+          "isUnique": false
+        },
+        "runs_finished_idx": {
+          "name": "runs_finished_idx",
+          "columns": [
+            "finished_at"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "runs_job_id_jobs_id_fk": {
+          "name": "runs_job_id_jobs_id_fk",
+          "tableFrom": "runs",
+          "tableTo": "jobs",
+          "columnsFrom": [
+            "job_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "runs_source_repository_id_repositories_id_fk": {
+          "name": "runs_source_repository_id_repositories_id_fk",
+          "tableFrom": "runs",
+          "tableTo": "repositories",
+          "columnsFrom": [
+            "source_repository_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "runs_previous_run_id_runs_id_fk": {
+          "name": "runs_previous_run_id_runs_id_fk",
+          "tableFrom": "runs",
+          "tableTo": "runs",
+          "columnsFrom": [
+            "previous_run_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "runs_id": {
+          "name": "runs_id",
+          "columns": [
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraint": {
+        "runs_state": {
+          "name": "runs_state",
+          "value": "`runs`.`state` IN ('queued', 'running', 'succeeded', 'succeeded_with_warnings', 'needs_attention', 'failed', 'retrying', 'interrupted', 'cancelled')"
+        },
+        "runs_trigger": {
+          "name": "runs_trigger",
+          "value": "`runs`.`trigger` IN ('scheduled', 'catch_up', 'manual', 'retry', 'recovery', 'change')"
+        },
+        "runs_attempt_range": {
+          "name": "runs_attempt_range",
+          "value": "`runs`.`attempt` BETWEEN 1 AND 10"
+        },
+        "runs_progress_json": {
+          "name": "runs_progress_json",
+          "value": "`runs`.`progress_json` IS NULL OR JSON_VALID(`runs`.`progress_json`)"
+        },
+        "runs_queued_shape": {
+          "name": "runs_queued_shape",
+          "value": "`runs`.`state` <> 'queued' OR (`runs`.`started_at` IS NULL AND `runs`.`finished_at` IS NULL)"
+        },
+        "runs_running_shape": {
+          "name": "runs_running_shape",
+          "value": "`runs`.`state` <> 'running' OR (`runs`.`started_at` IS NOT NULL AND `runs`.`finished_at` IS NULL)"
+        },
+        "runs_finished_shape": {
+          "name": "runs_finished_shape",
+          "value": "`runs`.`state` IN ('queued', 'running', 'cancelled') OR `runs`.`finished_at` IS NOT NULL"
+        }
+      }
+    },
+    "sessions": {
+      "name": "sessions",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "int",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "token_hash": {
+          "name": "token_hash",
+          "type": "char(64)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "last_seen_at": {
+          "name": "last_seen_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "idle_expires_at": {
+          "name": "idle_expires_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "absolute_expires_at": {
+          "name": "absolute_expires_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "ip": {
+          "name": "ip",
+          "type": "varchar(64)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "user_agent": {
+          "name": "user_agent",
+          "type": "varchar(512)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "sessions_absolute_expires_idx": {
+          "name": "sessions_absolute_expires_idx",
+          "columns": [
+            "absolute_expires_at"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "sessions_id": {
+          "name": "sessions_id",
+          "columns": [
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {
+        "sessions_token_hash_unique": {
+          "name": "sessions_token_hash_unique",
+          "columns": [
+            "token_hash"
+          ]
+        }
+      },
+      "checkConstraint": {
+        "sessions_token_hash_len": {
+          "name": "sessions_token_hash_len",
+          "value": "CHAR_LENGTH(`sessions`.`token_hash`) = 64"
+        }
+      }
+    },
+    "settings": {
+      "name": "settings",
+      "columns": {
+        "key": {
+          "name": "key",
+          "type": "varchar(64)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "value_json": {
+          "name": "value_json",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "settings_key": {
+          "name": "settings_key",
+          "columns": [
+            "key"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraint": {
+        "settings_value_json": {
+          "name": "settings_value_json",
+          "value": "JSON_VALID(`settings`.`value_json`)"
+        }
+      }
+    },
+    "worker_heartbeats": {
+      "name": "worker_heartbeats",
+      "columns": {
+        "worker_id": {
+          "name": "worker_id",
+          "type": "varchar(100)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "last_beat_at": {
+          "name": "last_beat_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "version": {
+          "name": "version",
+          "type": "varchar(32)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "worker_heartbeats_worker_id": {
+          "name": "worker_heartbeats_worker_id",
+          "columns": [
+            "worker_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraint": {}
+    }
+  },
+  "views": {},
+  "_meta": {
+    "schemas": {},
+    "tables": {},
+    "columns": {}
+  },
+  "internal": {
+    "tables": {},
+    "indexes": {}
+  }
+}

@@ -69,7 +69,28 @@ describe('database constraints (docs/05 §12)', () => {
     expect(await errorCode(exec("INSERT INTO owner (id, username, password_hash, password_changed_at, created_at, updated_at) VALUES (2, 'x', 'h', NOW(), NOW(), NOW())"))).toBe('ER_CHECK_CONSTRAINT_VIOLATED');
   });
 
-  it('refuses to delete a credential used by a job (RESTRICT)', async () => {
+  it('live progress is kept only while a run is running, and shown only then', async () => {
+    const { jobId, repoId } = await seedJob();
+    const t = now();
+    const queued = (await c.stores.runs.enqueue({ jobId, sourceRepositoryId: repoId, trigger: 'manual', notBefore: t, now: t }))!;
+    const progress = { phase: 'fetching' as const, branch: null, branchIndex: null, branchTotal: null,
+      transfer: { label: 'Downloading', percent: 45, done: 450, total: 1000, bytes: '1.20 MiB', rate: '600.00 KiB/s' } };
+    await c.stores.runs.setProgress(queued.id, progress); // not running yet: ignored
+    expect((await c.stores.runs.get(queued.id))!.progressJson).toBeNull();
+
+    const run = (await c.stores.runs.claimNext(t, 'w1'))!;
+    await c.stores.runs.setProgress(run.id, progress);
+    expect((await c.queries.runDetail(run.id)).progress).toEqual(progress);
+    expect((await c.queries.listJobs())[0]!.lastRun!.progress).toEqual(progress);
+
+    await c.stores.runs.finish(run.id, { state: 'succeeded', finishedAt: now(), errorCategory: null, errorMessage: null, branches: [] });
+    await c.stores.runs.setProgress(run.id, progress); // a late write after finishing: ignored
+    expect((await c.stores.runs.get(run.id))!.progressJson).toBeNull();
+    expect((await c.queries.runDetail(run.id)).progress).toBeNull();
+    expect(await errorCode(exec("UPDATE runs SET progress_json = 'not json' WHERE id = ?", run.id))).toBe('ER_CHECK_CONSTRAINT_VIOLATED');
+  });
+
+    it('refuses to delete a credential used by a job (RESTRICT)', async () => {
     const { credId } = await seedJob();
     expect(await errorCode(c.stores.credentials.delete(credId))).toBe('ER_ROW_IS_REFERENCED_2');
   });

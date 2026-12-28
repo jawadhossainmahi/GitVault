@@ -6,6 +6,7 @@ import { classifyGitFailure } from '../errors/classify-git';
 import { GitVaultError, isGitVaultError, toGitVaultError, type FailureCategory } from '../errors/gitvault-error';
 import { redact } from '../logging/redact';
 import type { DiskSpace, GitAuth, GitOps, Logger } from '../ports';
+import type { GitTransfer, ProgressSink, RunPhase, RunProgress } from '../domain/run-progress';
 
 export interface SyncEndpoint {
   url: string;
@@ -58,6 +59,20 @@ export interface SyncEngineConfig {
   initialChunkCommits: number;
 }
 
+/** Per-run progress state (the engine itself is shared by concurrent runs). */
+class ProgressTracker {
+  private p: RunProgress = { phase: 'preparing', branch: null, branchIndex: null, branchTotal: null, transfer: null };
+  constructor(private readonly sink: ProgressSink) {}
+  phase(phase: RunPhase): void { this.emit({ phase, branch: null, branchIndex: null, branchTotal: null, transfer: null }); }
+  branch(name: string, index: number, total: number): void { this.emit({ phase: 'pushing', branch: name, branchIndex: index, branchTotal: total, transfer: null }); }
+  /** For git's --progress callback. */
+  readonly transfer = (t: GitTransfer): void => { this.emit({ ...this.p, transfer: t }); };
+  private emit(p: RunProgress): void {
+    this.p = p;
+    try { this.sink(p); } catch { /* display only: never breaks a backup */ }
+  }
+}
+
 const DEFAULT_CONFIG: SyncEngineConfig = { minFreeBytes: 1024 * 1024 * 1024, initialChunkCommits: 2000 };
 
 /**
@@ -78,11 +93,11 @@ export class SyncEngine {
     this.config = { ...DEFAULT_CONFIG, ...config };
   }
 
-  async execute(task: SyncTask, step: StepSink = () => {}): Promise<SyncOutcome> {
+  async execute(task: SyncTask, step: StepSink = () => {}, progress: ProgressSink = () => {}): Promise<SyncOutcome> {
     const log = this.deps.logger.child({ runId: task.runId, jobId: task.jobId });
     const say: StepSink = (level, message) => step(level, redact(message));
     try {
-      return await this.run(task, say);
+      return await this.run(task, say, new ProgressTracker(progress));
     } catch (e) {
       const error = toGitVaultError(e);
       const cause = error.category === 'INTERNAL' && !isGitVaultError(e)
@@ -93,11 +108,12 @@ export class SyncEngine {
     }
   }
 
-  private async run(task: SyncTask, say: StepSink): Promise<SyncOutcome> {
+  private async run(task: SyncTask, say: StepSink, prog: ProgressTracker): Promise<SyncOutcome> {
     const { git } = this.deps;
     const { source, destination, mirrorPath } = task;
 
     // ---------------------------------------------------------------- PREPARE
+    prog.phase('preparing');
     if (this.deps.disk) {
       const free = await this.deps.disk.freeBytes(task.mirrorsRoot);
       if (free < this.config.minFreeBytes) {
@@ -107,6 +123,7 @@ export class SyncEngine {
     await git.ensureMirror(mirrorPath);
 
     // ---------------------------------------------------------------- READ STATE
+    prog.phase('reading');
     say('info', `Reading branches of ${source.displayName}`);
     const srcPrefix = source.refPrefix ?? 'refs/heads/';
     const srcHeads = await git.lsRemoteHeads(source.url, source.auth, srcPrefix);
@@ -137,8 +154,9 @@ export class SyncEngine {
     // ---------------------------------------------------------------- FETCH
     const toFetch = active.filter((r) => r.srcTip !== null).map((r) => `+${srcPrefix}${r.sourceBranch}:refs/vault/src/${r.sourceBranch}`);
     if (toFetch.length > 0) {
+      prog.phase('fetching');
       say('info', `Fetching ${toFetch.length} branch(es) from ${source.displayName}`);
-      await git.fetch(mirrorPath, source.url, source.auth, toFetch);
+      await git.fetch(mirrorPath, source.url, source.auth, toFetch, prog.transfer);
     }
     const dstMissing: string[] = [];
     for (const r of active) {
@@ -147,13 +165,15 @@ export class SyncEngine {
       }
     }
     if (dstMissing.length > 0) {
+      prog.phase('fetching');
       say('info', `Fetching current backup state from ${destination.displayName}`);
-      await git.fetch(mirrorPath, destination.url, destination.auth, dstMissing);
+      await git.fetch(mirrorPath, destination.url, destination.auth, dstMissing, prog.transfer);
     }
 
     // ---------------------------------------------------------------- DECIDE + APPLY
     const pushed: BranchResult[] = [];
-    for (const r of active) {
+    for (const [i, r] of active.entries()) {
+      prog.branch(r.destinationBranch, i + 1, active.length);
       try {
         let ancestry = null;
         if (r.srcTip && r.oldDstTip && r.srcTip !== r.oldDstTip) {
@@ -180,7 +200,7 @@ export class SyncEngine {
           case 'fast-forward': {
             const target = action.kind === 'create' ? action.sha : action.to;
             say('info', `${r.destinationBranch}: ${action.kind === 'create' ? 'creating backup branch' : 'adding new commits'}`);
-            const outcome = await this.pushBranch(task, r, target, say);
+            const outcome = await this.pushBranch(task, r, target, say, prog);
             if (outcome === 'pushed') {
               r.action = action.kind;
               pushed.push(r);
@@ -196,6 +216,7 @@ export class SyncEngine {
 
     // ---------------------------------------------------------------- VERIFY
     if (pushed.length > 0) {
+      prog.phase('verifying');
       say('info', 'Verifying backup');
       const after = await git.lsRemoteHeads(destination.url, destination.auth);
       for (const r of pushed) {
@@ -211,6 +232,7 @@ export class SyncEngine {
     }
 
     // ---------------------------------------------------------------- INSPECT (never fails the run)
+    prog.phase('inspecting');
     for (const r of active) {
       if (!r.srcTip) continue;
       try {
@@ -252,16 +274,16 @@ export class SyncEngine {
    *  - push too large for GitHub → retried in fast-forward chunks along the first-parent chain
    *  - other rejections (protected branch, ...) → branch error
    */
-  private async pushBranch(task: SyncTask, r: BranchResult, target: Sha, say: StepSink): Promise<'pushed' | 'not-pushed'> {
+  private async pushBranch(task: SyncTask, r: BranchResult, target: Sha, say: StepSink, prog: ProgressTracker): Promise<'pushed' | 'not-pushed'> {
     const dstRef = `refs/heads/${r.destinationBranch}`;
     try {
-      const [res] = await this.deps.git.push(task.mirrorPath, task.destination.url, task.destination.auth, [{ sha: target, dstRef }]);
+      const [res] = await this.deps.git.push(task.mirrorPath, task.destination.url, task.destination.auth, [{ sha: target, dstRef }], prog.transfer);
       return this.interpretPush(r, res!.status, res!.message, say);
     } catch (e) {
       const err = toGitVaultError(e);
       if (err.category !== 'PUSH_TOO_LARGE') throw err;
       say('warn', `${r.destinationBranch}: push too large for one request, sending history in chunks`);
-      return this.pushInChunks(task, r, target, say);
+      return this.pushInChunks(task, r, target, say, prog);
     }
   }
 
@@ -281,7 +303,7 @@ export class SyncEngine {
       : classified;
   }
 
-  private async pushInChunks(task: SyncTask, r: BranchResult, target: Sha, say: StepSink): Promise<'pushed' | 'not-pushed'> {
+  private async pushInChunks(task: SyncTask, r: BranchResult, target: Sha, say: StepSink, prog: ProgressTracker): Promise<'pushed' | 'not-pushed'> {
     const { git } = this.deps;
     const chain = await git.firstParentChain(task.mirrorPath, r.oldDstTip, target);
     const dstRef = `refs/heads/${r.destinationBranch}`;
@@ -295,6 +317,7 @@ export class SyncEngine {
         const [res] = await git.push(task.mirrorPath, task.destination.url, task.destination.auth, [{ sha, dstRef }]);
         if (this.interpretPush(r, res!.status, res!.message, say) === 'not-pushed') return 'not-pushed';
         done = nextIdx + 1;
+        prog.transfer({ label: 'Uploading in parts', percent: Math.round((done / chain.length) * 100), done, total: chain.length, bytes: null, rate: null });
         say('info', `${r.destinationBranch}: pushed ${done}/${chain.length} commits`);
       } catch (e) {
         const err = toGitVaultError(e);

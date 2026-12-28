@@ -7,3 +7,4 @@ export * from './run-state';
 export * from './schedule';
 export * from './job-health';
 export * from './git-location';
+export * from './run-progress';

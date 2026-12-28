@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, gt, gte, inArray, like, lt, or, sql } from 'drizzle-orm';
 import type { RunState, RunTrigger } from '../../../domain/run-state';
+import type { RunProgress } from '../../../domain/run-progress';
 import { affectedRows, insertId, isUniqueViolation, parseDbDate, type Db } from '../connection';
 import { jobs, runBranchResults, runSteps, runs } from '../schema';
 
@@ -155,10 +156,19 @@ export class RunStore {
       await this.db.q.update(runs).set({
         state: f.state, finishedAt: f.finishedAt, errorCategory: f.errorCategory, errorMessage: f.errorMessage,
         branchesTotal: f.branches.length || null, branchesChanged: f.branches.length ? changed : null,
-        commitsAdded: f.branches.length ? commits : null,
+        commitsAdded: f.branches.length ? commits : null, progressJson: null,
       }).where(eq(runs.id, id));
       if (f.branches.length > 0) await this.db.q.insert(runBranchResults).values(f.branches.map((b) => ({ ...b, runId: id })));
     });
+  }
+
+  /**
+   * Live progress (display only). A plain single-row UPDATE, no write lock: it runs about once a
+   * second. Only a running run is touched, so a late write can't bring progress back after finish().
+   */
+  async setProgress(id: number, progress: RunProgress | null): Promise<void> {
+    await this.db.q.update(runs).set({ progressJson: progress ? JSON.stringify(progress) : null })
+      .where(and(eq(runs.id, id), eq(runs.state, 'running')));
   }
 
   async appendStep(runId: number, level: 'info' | 'warn' | 'error', message: string, at: Date): Promise<void> {

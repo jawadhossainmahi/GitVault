@@ -1,4 +1,5 @@
 import type { Sha, RepoRef } from '../domain/types';
+import type { GitTransfer } from '../domain/run-progress';
 
 export interface Clock {
   now(): Date;
@@ -110,12 +111,13 @@ export interface GitOps {
   fetchInRepository(repoPath: string, remote: string): Promise<void>;
   /** Branches and remotes of a repository on this computer; throws VALIDATION if it isn't one. */
   inspectRepository(path: string): Promise<LocalRepositoryInfo>;
-  fetch(mirror: string, url: string, auth: GitAuth | null, refspecs: string[]): Promise<void>;
+  /** `onProgress` receives git's own transfer progress (Receiving objects 45% ...) while it runs. */
+  fetch(mirror: string, url: string, auth: GitAuth | null, refspecs: string[], onProgress?: (t: GitTransfer) => void): Promise<void>;
   hasCommit(mirror: string, sha: Sha): Promise<boolean>;
   isAncestor(mirror: string, ancestor: Sha, descendant: Sha): Promise<boolean>;
   countCommits(mirror: string, from: Sha | null, to: Sha): Promise<number>;
   firstParentChain(mirror: string, from: Sha | null, to: Sha): Promise<Sha[]>;
-  push(mirror: string, url: string, auth: GitAuth | null, updates: { sha: Sha; dstRef: string }[]): Promise<PushRefResult[]>;
+  push(mirror: string, url: string, auth: GitAuth | null, updates: { sha: Sha; dstRef: string }[], onProgress?: (t: GitTransfer) => void): Promise<PushRefResult[]>;
   pathExistsAt(mirror: string, sha: Sha, path: string): Promise<boolean>;
   grepAt(mirror: string, sha: Sha, pattern: string, pathspecs: string[]): Promise<boolean>;
   fsck(mirror: string): Promise<{ ok: boolean; output: string }>;

@@ -5,6 +5,7 @@ import type { BranchResultRow, RunRow, RunStore } from '../adapters/db/stores/ru
 import type { SystemStore } from '../adapters/db/stores/system-store';
 import { deriveJobHealth, type JobHealth } from '../domain/job-health';
 import type { RunState } from '../domain/run-state';
+import type { RunProgress } from '../domain/run-progress';
 import type { Ownership, Schedule } from '../domain/types';
 import { GitVaultError } from '../errors/gitvault-error';
 import type { IdCodec } from '../adapters/crypto/id-codec';
@@ -29,7 +30,7 @@ export interface JobSummaryView {
   schedule: Schedule;
   nextRunAt: Date | null;
   lastSuccessAt: Date | null;
-  lastRun: { id: number; ref: string; state: RunState; finishedAt: Date | null } | null;
+  lastRun: { id: number; ref: string; state: RunState; finishedAt: Date | null; startedAt: Date | null; progress: RunProgress | null } | null;
   warnings: JobWarning[];
   /** Encrypted id for URLs. */
   ref: string;
@@ -70,6 +71,8 @@ export interface RunSummaryView {
   queuedAt: Date; startedAt: Date | null; finishedAt: Date | null; durationMs: number | null;
   branchesTotal: number | null; branchesChanged: number | null; commitsAdded: number | null;
   error: { code: string; message: string } | null; nextAttemptRunId: number | null; nextAttemptRunRef: string | null;
+  /** Live progress while running, else null. */
+  progress: RunProgress | null;
 }
 
 export interface RunDetailView extends RunSummaryView {
@@ -258,7 +261,7 @@ export class QueryService {
       schedule: job.schedule,
       nextRunAt: job.enabled && !job.archivedAt ? job.nextRunAt : null,
       lastSuccessAt,
-      lastRun: latest ? { id: latest.id, ref: this.deps.ids.encode('run', latest.id), state: latest.state, finishedAt: latest.finishedAt } : null,
+      lastRun: latest ? { id: latest.id, ref: this.deps.ids.encode('run', latest.id), state: latest.state, finishedAt: latest.finishedAt, startedAt: latest.startedAt, progress: progressOf(latest) } : null,
       warnings: [...warnings],
     };
   }
@@ -273,6 +276,7 @@ export class QueryService {
       error: r.errorCategory ? { code: r.errorCategory, message: r.errorMessage ?? '' } : null,
       nextAttemptRunId: next?.id ?? null,
       nextAttemptRunRef: next ? this.deps.ids.encode('run', next.id) : null,
+      progress: progressOf(r),
     };
   }
 
@@ -349,4 +353,10 @@ function suggestAction(run: RunRow, branches: BranchResultView[], labels: Labels
 /** Quotes a value for POSIX shells when it contains anything beyond safe characters. */
 export function shellQuote(s: string): string {
   return /^[A-Za-z0-9_@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`;
+}
+
+/** Progress is shown only while the run is running; a malformed value is ignored (display only). */
+function progressOf(r: RunRow): RunProgress | null {
+  if (r.state !== 'running' || !r.progressJson) return null;
+  try { return JSON.parse(r.progressJson) as RunProgress; } catch { return null; }
 }

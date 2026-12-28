@@ -11,6 +11,8 @@ import type { CredentialService } from './credential-service';
 import { ownershipOf } from './discovery-service';
 import type { RunQueue } from './run-queue';
 import type { StepSink, SyncEndpoint, SyncEngine, SyncOutcome } from './sync-engine';
+import type { ProgressSink } from '../domain/run-progress';
+import { ProgressWriter } from './progress-writer';
 
 export const GITHUB_GIT_USERNAME = 'x-access-token';
 
@@ -37,9 +39,13 @@ export class RunExecutor {
         .then(() => this.deps.runs.appendStep(run.id, level, redact(message), at))
         .catch((e: unknown) => log.warn('could not record run step', { error: String(e) }));
     };
+    const writer = new ProgressWriter((p) => this.deps.runs.setProgress(run.id, p), {
+      onError: (e) => log.warn('could not record run progress', { error: String(e) }),
+    });
+    const progress: ProgressSink = (p) => writer.push(p);
     let outcome: SyncOutcome;
     try {
-      outcome = await this.prepareAndRun(run, step);
+      outcome = await this.prepareAndRun(run, step, progress);
     } catch (e) {
       const error = toGitVaultError(e);
       if (error.category === 'INTERNAL') {
@@ -49,19 +55,21 @@ export class RunExecutor {
       step('error', error.userMessage);
       outcome = { state: 'failed', branches: [], error };
     }
+    await writer.close();
     await pending;
     await this.deps.queue.complete(run, outcome);
   }
 
-  private async prepareAndRun(run: RunRow, step: StepSink): Promise<SyncOutcome> {
+  private async prepareAndRun(run: RunRow, step: StepSink, progress: ProgressSink): Promise<SyncOutcome> {
     const { jobs, repos } = this.deps;
     const job = await jobs.get(run.jobId);
     if (!job) throw new GitVaultError('NOT_FOUND', 'The job for this run no longer exists.');
     const srcRow = (await repos.get(job.sourceRepositoryId))!;
     const dstRow = (await repos.get(job.destinationRepositoryId))!;
 
+    progress({ phase: 'preparing', branch: null, branchIndex: null, branchTotal: null, transfer: null });
     step('info', 'Checking source and destination');
-    const source = await this.sourceEndpoint(job, srcRow, run, step);
+    const source = await this.sourceEndpoint(job, srcRow, run, step, progress);
     const destination = await this.destinationEndpoint(job, dstRow);
 
     const mirrorName = srcRow.provider === 'github' ? `${srcRow.githubId}.git` : `${srcRow.provider}-${srcRow.id}.git`;
@@ -70,12 +78,12 @@ export class RunExecutor {
     const outcome = await this.deps.engine.execute({
       runId: run.id, jobId: job.id, mirrorPath, mirrorsRoot: this.deps.mirrorsDir,
       source, destination, mappings: toBranchMappings(job.mappings),
-    }, step);
+    }, step, progress);
     if (outcome.branches.length > 0) await repos.markFetched(srcRow.id, this.deps.clock.now());
     return outcome;
   }
 
-  private async sourceEndpoint(job: JobRecord, row: RepositoryRow, run: RunRow, step: StepSink): Promise<SyncEndpoint> {
+  private async sourceEndpoint(job: JobRecord, row: RepositoryRow, run: RunRow, step: StepSink, progress: ProgressSink): Promise<SyncEndpoint> {
     if (row.provider === 'github') {
       const token = await this.deps.credentials.reveal(job.sourceCredentialId!);
       const info = await this.deps.provider.getRepositoryById(token, row.githubId!);
@@ -92,6 +100,7 @@ export class RunExecutor {
     const { remote } = parseRefPrefix(job.sourceRefPrefix);
     // A run started by the folder watcher backs up a change that is already on disk: no network needed.
     if (job.sourceFetchFirst && remote && run.trigger !== 'change') {
+      progress({ phase: 'fetching', branch: null, branchIndex: null, branchTotal: null, transfer: null });
       step('info', `Fetching "${remote}" in ${path} with your git login`);
       await this.deps.git.fetchInRepository(path, remote);
     }
