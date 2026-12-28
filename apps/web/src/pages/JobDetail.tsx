@@ -298,8 +298,8 @@ export function JobDetailPage() {
               {j.localSource && <DetailRow label="Backs up">{j.localSource.refMode === 'remote' ? <><code className="text-[12.5px]">{j.localSource.remote}/*</code> (server branches){j.localSource.fetchFirst ? ', fetched first' : ''}</> : 'Local branches'}</DetailRow>}
               {j.localSource && <DetailRow label="New commits">{j.localSource.watchChanges ? 'Backed up within a minute' : 'Wait for the schedule'}</DetailRow>}
               <DetailRow label="Destination access">{j.destinationCredential ? <>Token “{j.destinationCredential.label}”</> : 'Your git login'}</DetailRow>
-              <DetailRow label="Whose code">{describeAuthorization(j.authorizedBy)}</DetailRow>
-              {j.authorizationNote && <DetailRow label="Note">{j.authorizationNote}</DetailRow>}
+              <DetailRow label="Whose code" stacked>{describeAuthorization(j.authorizedBy)}</DetailRow>
+              {j.authorizationNote && <DetailRow label="Note" stacked>{j.authorizationNote}</DetailRow>}
               <DetailRow label="Created">{dateTime(j.createdAt)}</DetailRow>
             </dl>
           </Card>

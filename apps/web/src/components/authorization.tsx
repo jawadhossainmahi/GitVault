@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ChoiceCard, Field, Input } from './ui';
 
 /**
@@ -13,9 +13,10 @@ export function isOwnCode(authorizedBy: string): boolean {
   return /^\s*me\b/i.test(authorizedBy);
 }
 
-/** One line for the job page. */
-export function describeAuthorization(authorizedBy: string): string {
-  return isOwnCode(authorizedBy) ? 'My own code' : `Someone else's code · permission from ${authorizedBy}`;
+/** For the job page: "My own code", or "Someone else's code" with who allowed it underneath. */
+export function describeAuthorization(authorizedBy: string): ReactNode {
+  if (isOwnCode(authorizedBy)) return 'My own code';
+  return <>Someone else's code<span className="block text-[13px] text-muted">Permission: {authorizedBy}</span></>;
 }
 
 export function AuthorizationField({ value, onChange, idPrefix }: {

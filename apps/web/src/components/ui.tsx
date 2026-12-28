@@ -680,7 +680,16 @@ export function Metric({ label, value, sub, tone, icon }: { label: string; value
 }
 
 /** Definition list row used in detail panels. */
-export function DetailRow({ label, children }: { label: string; children: ReactNode }) {
+/** Label + value row for <dl>. `stacked` puts the value under the label, for sentences that would wrap ragged on the right. */
+export function DetailRow({ label, children, stacked }: { label: string; children: ReactNode; stacked?: boolean }) {
+  if (stacked) {
+    return (
+      <div className="space-y-0.5 py-2 text-sm">
+        <dt className="text-muted">{label}</dt>
+        <dd className="break-words leading-relaxed text-fg">{children}</dd>
+      </div>
+    );
+  }
   return (
     <div className="flex items-baseline justify-between gap-4 py-2 text-sm">
       <dt className="shrink-0 text-muted">{label}</dt>
