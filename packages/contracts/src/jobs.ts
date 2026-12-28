@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { BranchName, Id, IsoDate, JobHealth, Ownership, RunState, Sha, Visibility } from './common';
+import { BranchName, Id, IsoDate, JobHealth, Ownership, RunProgress, RunState, Sha, Visibility } from './common';
 
 export const schedule = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('interval'), minutes: z.number().int().min(15, 'At least 15 minutes.').max(10_080) }),
@@ -103,7 +103,7 @@ export const jobSummary = z.object({
   schedule,
   nextRunAt: IsoDate.nullable(),
   lastSuccessAt: IsoDate.nullable(),
-  lastRun: z.object({ id: Id, ref: z.string(), state: RunState, finishedAt: IsoDate.nullable() }).nullable(),
+  lastRun: z.object({ id: Id, ref: z.string(), state: RunState, finishedAt: IsoDate.nullable(), startedAt: IsoDate.nullable(), progress: RunProgress.nullable() }).nullable(),
   warnings: z.array(jobWarning),
 });
 export type JobSummary = z.infer<typeof jobSummary>;

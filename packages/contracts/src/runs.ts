@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AttentionReason, BranchAction, Id, IsoDate, RunState, RunTrigger, Sha } from './common';
+import { AttentionReason, BranchAction, Id, IsoDate, RunProgress, RunState, RunTrigger, Sha } from './common';
 
 const apiErr = z.object({ code: z.string(), message: z.string() });
 
@@ -8,6 +8,7 @@ export const runSummary = z.object({
   queuedAt: IsoDate, startedAt: IsoDate.nullable(), finishedAt: IsoDate.nullable(), durationMs: z.number().int().nullable(),
   branchesTotal: z.number().int().nullable(), branchesChanged: z.number().int().nullable(), commitsAdded: z.number().int().nullable(),
   error: apiErr.nullable(), nextAttemptRunId: Id.nullable(), nextAttemptRunRef: z.string().nullable(),
+  progress: RunProgress.nullable(),
 });
 export type RunSummary = z.infer<typeof runSummary>;
 

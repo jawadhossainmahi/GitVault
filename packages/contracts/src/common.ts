@@ -37,3 +37,38 @@ export const Visibility = z.enum(['public', 'private', 'internal']);
 export const TokenType = z.enum(['fine-grained', 'classic', 'unknown']);
 export type RunState = z.infer<typeof RunState>;
 export type JobHealth = z.infer<typeof JobHealth>;
+
+/** Live progress of a running backup (null when not running). Display only. */
+export const RunProgress = z.object({
+  phase: z.enum(['preparing', 'reading', 'fetching', 'pushing', 'verifying', 'inspecting']),
+  branch: z.string().nullable(),
+  branchIndex: z.number().int().nullable(),
+  branchTotal: z.number().int().nullable(),
+  transfer: z.object({
+    label: z.string(), percent: z.number().nullable(), done: z.number().nullable(), total: z.number().nullable(),
+    bytes: z.string().nullable(), rate: z.string().nullable(),
+  }).nullable(),
+});
+export type RunProgress = z.infer<typeof RunProgress>;
+
+/**
+ * A rough overall position (0-100) for one progress bar. Phases get fixed shares; within
+ * fetching and pushing, git's own percentage and the branch position move the bar.
+ * An estimate for the eye: the UI labels it as such.
+ */
+export function estimateProgressPercent(p: RunProgress): number {
+  const t = p.transfer?.percent ?? 0;
+  switch (p.phase) {
+    case 'preparing': return 3;
+    case 'reading': return 8;
+    // Download 10-50, unpack 50-54, back up 56-90, verify 92, inspect 97.
+    case 'fetching': return 10 + (p.transfer?.label === 'Unpacking' ? 40 + t * 0.04 : t * 0.4);
+    case 'pushing': {
+      const total = Math.max(1, p.branchTotal ?? 1);
+      const index = Math.min(total, Math.max(1, p.branchIndex ?? 1));
+      return 56 + ((index - 1 + t / 100) / total) * 34;
+    }
+    case 'verifying': return 92;
+    case 'inspecting': return 97;
+  }
+}
